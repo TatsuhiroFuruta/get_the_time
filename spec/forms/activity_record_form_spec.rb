@@ -178,7 +178,8 @@ RSpec.describe ActivityRecordForm, type: :model do
 
       it "25 分を 2 回保存すると 2 回目で付与されること" do
         first  = described_class.new(valid_attributes.merge(total_duration: 25, idle_duration: 0))
-        second = described_class.new(valid_attributes.merge(total_duration: 25, idle_duration: 0))
+        # 別の計測なので開始時刻を変える（(user_id, started_at) は一意）
+        second = described_class.new(valid_attributes.merge(started_at: 30.minutes.ago, total_duration: 25, idle_duration: 0))
         first.save(user)
         second.save(user)
 
