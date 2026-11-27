@@ -48,7 +48,7 @@
 
 `ActivityRecordsController#new` で、フォームを組み立てたあと `current_user.activity_records.exists?(started_at: @form.started_at)` を確認する。記録が見つかった場合は `activity_records_path` へリダイレクトし、「この活動記録はすでに登録済みです」といった旨のメッセージを表示する。
 
-フォームの `started_at` は `attribute :started_at, :datetime` で型変換されるため、クライアントから届く ISO 8601 文字列（ミリ秒付き）をそのまま照合に使える。
+**照合は秒単位で行う。** フォームの URL に入る `started_at` はミリ秒付き（`toISOString()`）だが、登録フォームの hidden field は `Time#to_s` で出力されるため秒未満が落ちる（`2026-11-27 01:02:03 UTC`。2026-11-27 に `bin/rails runner` で確認）。保存される値は秒単位なので、URL の値をそのまま照合すると一致しない。フォーム側で `started_at.change(usec: 0)` に揃えてから照合する。
 
 ### 3. データベースで重複を弾く
 
