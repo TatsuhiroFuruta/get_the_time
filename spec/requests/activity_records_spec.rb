@@ -1,5 +1,7 @@
 require "rails_helper"
 
+RSpec::Matchers.define_negated_matcher :not_change, :change
+
 RSpec.describe "ActivityRecords", type: :request do
   let(:user) { create(:user) }
   let(:other_user) { create(:user) }
@@ -160,6 +162,24 @@ RSpec.describe "ActivityRecords", type: :request do
       end
     end
 
+    context "同じ開始時刻の記録がすでにあるとき（戻るボタン・閲覧履歴からの再表示）" do
+      let(:started_at) { Time.zone.parse("2026-11-27 10:00:00") }
+
+      before do
+        create(:activity_record, user: user, light_time: light_time, started_at: started_at)
+        # フォームの URL はタイマーの toISOString() でミリ秒付き
+        form_params[:activity_record_form][:started_at] = (started_at + 0.456).iso8601(3)
+      end
+
+      it "フォームを表示せず一覧へリダイレクトし、登録済みのメッセージを出すこと" do
+        get new_activity_record_path, params: form_params
+        aggregate_failures do
+          expect(response).to redirect_to(activity_records_path)
+          expect(flash[:alert]).to eq I18n.t("activity_records.flash_message.already_recorded")
+        end
+      end
+    end
+
     context "activity_record_form パラメータがないとき" do
       it "ポモドーロタイマーページへリダイレクトすること" do
         get new_activity_record_path
@@ -253,6 +273,29 @@ RSpec.describe "ActivityRecords", type: :request do
             expect(flash[:purification_time]).to eq "浄化タイマーを18分獲得！"
             expect(user.purification_time.remaining_time).to eq 18 * 60
           end
+        end
+      end
+    end
+
+    context "同じ開始時刻の記録がすでにあるとき（戻るボタンからの再送信）" do
+      before do
+        allow(PurificationReward).to receive(:sample_minutes).and_return(10)
+        post activity_records_path, params: valid_params # 1 回目（60 分 → 20 分付与）
+        follow_redirect! # ブラウザと同じく一覧を開き、1 回目の付与メッセージを消費しておく
+      end
+
+      it "記録も浄化タイマーも増えず、一覧へリダイレクトして登録済みのメッセージを出すこと" do
+        purification_time = user.reload.purification_time
+
+        expect { post activity_records_path, params: valid_params }
+          .to not_change(ActivityRecord, :count)
+          .and not_change { purification_time.reload.remaining_time }
+          .and not_change { purification_time.reload.granted_blocks_count }
+
+        aggregate_failures do
+          expect(response).to redirect_to(activity_records_path)
+          expect(flash[:alert]).to eq I18n.t("activity_records.flash_message.already_recorded")
+          expect(flash[:purification_time]).to be_nil
         end
       end
     end
