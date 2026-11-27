@@ -32,6 +32,7 @@ class ActivityRecordForm
 
   # ===== 保存処理 =====
   def save(user)
+    @duplicate = false
     return false unless valid?
 
     ActiveRecord::Base.transaction do
@@ -72,6 +73,30 @@ class ActivityRecordForm
   rescue ActiveRecord::RecordInvalid => e
     Rails.logger.error e.full_message
     false
+  rescue ActiveRecord::RecordNotUnique
+    # (user_id, started_at) の一意索引に当たった = 同じ計測の二重登録（戻るボタンからの再送信など）。
+    # トランザクションはロールバック済みなので、特徴量の更新も浄化タイマーの付与も行われていない。
+    # 照合はロールバック後に行うので、同時送信で先に確定した側の記録が見える。
+    raise unless already_recorded?(user)
+
+    @duplicate = true
+    false
+  end
+
+  # 直前の save が二重登録のために失敗したときだけ true
+  def duplicate?
+    @duplicate == true
+  end
+
+  # 同じ計測の記録がすでに保存されているか。
+  # 登録フォームの hidden field は Time#to_s で秒未満を落として出力するため、画面経由の保存値は秒単位になる。
+  # 一方フォームの URL（タイマーの toISOString()）はミリ秒付き。どちらの精度でも一致するよう、
+  # 「同じ 1 秒の範囲」で照合する。
+  def already_recorded?(user)
+    return false if started_at.nil?
+
+    second = started_at.change(usec: 0)
+    user.activity_records.exists?(started_at: second...(second + 1.second))
   end
 
   private
