@@ -909,6 +909,9 @@ RSpec.describe "ActivityRecords システムテスト", type: :system do
       choose_all_ratings
       click_on "記録する"
       expect(page).to have_current_path(activity_records_path)
+      expect(page).to have_content(
+        I18n.t("defaults.flash_message.created", item: ActivityRecordForm.model_name.human)
+      )
 
       page.go_back
       expect(page).to have_current_path(mypage_path)
@@ -923,6 +926,9 @@ RSpec.describe "ActivityRecords システムテスト", type: :system do
       choose_all_ratings
       click_on "記録する"
       expect(page).to have_current_path(activity_records_path)
+      expect(page).to have_content(
+        I18n.t("defaults.flash_message.created", item: ActivityRecordForm.model_name.human)
+      )
 
       page.go_back
       expect(page).to have_current_path(mypage_path)
