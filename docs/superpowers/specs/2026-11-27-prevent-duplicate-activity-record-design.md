@@ -62,7 +62,7 @@
 
 ### メッセージ
 
-文言は `config/locales/` に日本語で追加する（例: `activity_records.flash_message.already_created`）。2 と 3 で同じ文言を使う。
+文言は `config/locales/views/ja.yml` の `activity_records.flash_message.already_recorded`（「この活動記録はすでに登録済みです」）。2 と 3 で同じ文言を使い、`flash[:notice]` で出す。記録自体は保存済みなので、失敗に見える alert にはしない（PR #350 のコードレビューで、ボタンの連打や同時送信では成功のメッセージより先にこちらが表示されうると指摘されたため）。
 
 ## 導入前の確認
 
@@ -88,4 +88,3 @@ HAVING COUNT(*) > 1;
 ## 実装者の判断に任せる点
 
 - 重複で失敗したことをフォームからコントローラへ伝える方法（`duplicate?` のような述語メソッドや、`errors` に専用のキーを入れるなど）。
-- メッセージの細かい文言と、フラッシュの種類（`alert` か `notice` か）。

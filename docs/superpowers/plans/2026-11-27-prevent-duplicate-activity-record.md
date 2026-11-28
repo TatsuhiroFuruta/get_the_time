@@ -15,7 +15,7 @@
 - コマンドはすべて `docker compose exec web` 経由で実行する（例: `docker compose exec web bundle exec rspec`）。
 - 文言・コメントは日本語。文字列はダブルクォート（rubocop の設定）。
 - コミットメッセージの末尾に `#349` を付ける。Claude-Session の URL 行は入れない。
-- 重複したときのメッセージは `new` と `create` で同じキー `activity_records.flash_message.already_recorded`（文言: `この活動記録はすでに登録済みです`）を使い、`flash[:alert]` で出す。
+- 重複したときのメッセージは `new` と `create` で同じキー `activity_records.flash_message.already_recorded`（文言: `この活動記録はすでに登録済みです`）を使い、`flash[:notice]` で出す（当初は `flash[:alert]` だったが、PR #350 のコードレビューを受けて変更）。
 - `started_at` は**秒単位**で照合する。登録フォームの hidden field は秒未満を落として出力するため、保存される値は秒単位。URL の値はミリ秒付き。
 - ポモドーロのタイマー画面の `location.replace` は変更しない。
 
@@ -174,7 +174,7 @@ context "同じ開始時刻の記録がすでにあるとき" do
     get new_activity_record_path, params: form_params
     aggregate_failures do
       expect(response).to redirect_to(activity_records_path)
-      expect(flash[:alert]).to eq I18n.t("activity_records.flash_message.already_recorded")
+      expect(flash[:notice]).to eq I18n.t("activity_records.flash_message.already_recorded")
     end
   end
 end
@@ -194,7 +194,7 @@ context "同じ開始時刻の記録がすでにあるとき（戻るボタン�
       .and not_change { purification_time.reload.granted_blocks_count }
     aggregate_failures do
       expect(response).to redirect_to(activity_records_path)
-      expect(flash[:alert]).to eq I18n.t("activity_records.flash_message.already_recorded")
+      expect(flash[:notice]).to eq I18n.t("activity_records.flash_message.already_recorded")
       expect(flash[:purification_time]).to be_nil
     end
   end
@@ -211,7 +211,7 @@ Expected: 新しい 2 件が FAIL（200 が返る / 例外または記録が増�
 - [ ] **Step 3: 実装する**
 
 - `config/locales/views/ja.yml` の `activity_records.flash_message` に `already_recorded: この活動記録はすでに登録済みです` を追加する。
-- `new`: `@form` を組み立てた直後に `@form.already_recorded?(current_user)` なら `redirect_to activity_records_path, alert: t("activity_records.flash_message.already_recorded")` して return。既存のタイマー経由のガード（`params[:activity_record_form]` が無いときのリダイレクト）はその前に残す。
+- `new`: `@form` を組み立てた直後に `@form.already_recorded?(current_user)` なら `redirect_to activity_records_path, notice: t("activity_records.flash_message.already_recorded")` して return。既存のタイマー経由のガード（`params[:activity_record_form]` が無いときのリダイレクト）はその前に残す。
 - `create`: `save` が `false` のとき、`@form.duplicate?` なら同じリダイレクトをする。それ以外は既存どおり 422 で再表示する。
 
 - [ ] **Step 4: 通ることを確かめる**

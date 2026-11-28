@@ -175,7 +175,7 @@ RSpec.describe "ActivityRecords", type: :request do
         get new_activity_record_path, params: form_params
         aggregate_failures do
           expect(response).to redirect_to(activity_records_path)
-          expect(flash[:alert]).to eq I18n.t("activity_records.flash_message.already_recorded")
+          expect(flash[:notice]).to eq I18n.t("activity_records.flash_message.already_recorded")
         end
       end
     end
@@ -294,7 +294,7 @@ RSpec.describe "ActivityRecords", type: :request do
 
         aggregate_failures do
           expect(response).to redirect_to(activity_records_path)
-          expect(flash[:alert]).to eq I18n.t("activity_records.flash_message.already_recorded")
+          expect(flash[:notice]).to eq I18n.t("activity_records.flash_message.already_recorded")
           expect(flash[:purification_time]).to be_nil
         end
       end

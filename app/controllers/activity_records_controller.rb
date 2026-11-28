@@ -87,8 +87,10 @@ class ActivityRecordsController < ApplicationController
 
   private
 
+  # 記録自体は保存済みなので、失敗に見える alert ではなく notice で知らせる
+  # （ボタンの連打や 2 つのタブからの同時送信では、成功のメッセージより先にこちらが表示されることがある）
   def redirect_to_already_recorded
-    redirect_to activity_records_path, alert: t("activity_records.flash_message.already_recorded")
+    redirect_to activity_records_path, notice: t("activity_records.flash_message.already_recorded")
   end
 
   # 浄化タイマーが実際に計測中の間は、光の時間の活動を開始させない。
