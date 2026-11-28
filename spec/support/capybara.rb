@@ -7,6 +7,33 @@ require "selenium-webdriver"
 # 5秒でも main マージ後 CI で間欠失敗(#218)したため 10秒へ引き上げ。
 Capybara.default_max_wait_time = 10
 
+# Chrome 158 以降は、Capybara 3.40.0 の ChromeDriver#reset! が送る
+# Storage.clearDataForOrigin（origin: "*"）を「* is not a valid URL」で拒否する。
+# Cookie と localStorage の削除はこの 1 回の命令だけで行われているため、失敗すると
+# 後片付けがエラーになり、前のテストのログイン状態やタイマーのロックも残ってしまう。
+# その呼び出しだけを、Chrome 158 でも動く命令に置き換える。
+#   - Cookie: Network.clearBrowserCookies で全サイト分を消す
+#   - 残りの種類（local_storage）: テスト用サーバーのサイトを指定して消す
+#     （system spec はテスト用サーバーのページしか開かないので、これで足りる）
+# https://github.com/teamcapybara/capybara/issues/2865
+# この問題を直した Capybara（#2867 または #2868 を含む版）に上げたら、このモジュールを消す。
+module ClearStorageWithoutWildcardOrigin
+  private
+
+  def execute_cdp(cmd, params = {})
+    return super unless cmd == "Storage.clearDataForOrigin" && params[:origin] == "*"
+
+    types = params[:storageTypes].to_s.split(",")
+    super("Network.clearBrowserCookies") if types.delete("cookies")
+
+    origin = Capybara.current_session.server&.base_url
+    return if origin.nil? || types.empty?
+
+    super(cmd, params.merge(origin: origin, storageTypes: types.join(",")))
+  end
+end
+Capybara::Selenium::Driver::ChromeDriver.prepend(ClearStorageWithoutWildcardOrigin)
+
 # Docker開発環境用(リモートChromeコンテナを使用)
 Capybara.register_driver :remote_chrome do |app|
   options = Selenium::WebDriver::Chrome::Options.new
