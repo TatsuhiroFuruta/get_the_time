@@ -4,7 +4,8 @@ FactoryBot.define do
     # light_time の is_current は false がデフォルトのため :current トレイトで明示
     association :light_time, factory: %i[light_time current]
 
-    started_at     { 1.hour.ago }
+    # (user_id, started_at) に一意索引があるため、travel_to の中で複数作っても衝突しないよう連番でずらす
+    sequence(:started_at) { |n| 1.hour.ago - n.minutes }
     ended_at       { Time.current }
     total_duration { 60 }
     idle_duration  { 0 }

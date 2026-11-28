@@ -178,7 +178,8 @@ RSpec.describe ActivityRecordForm, type: :model do
 
       it "25 分を 2 回保存すると 2 回目で付与されること" do
         first  = described_class.new(valid_attributes.merge(total_duration: 25, idle_duration: 0))
-        second = described_class.new(valid_attributes.merge(total_duration: 25, idle_duration: 0))
+        # 別の計測なので開始時刻を変える（(user_id, started_at) は一意）
+        second = described_class.new(valid_attributes.merge(started_at: 30.minutes.ago, total_duration: 25, idle_duration: 0))
         first.save(user)
         second.save(user)
 
@@ -188,6 +189,51 @@ RSpec.describe ActivityRecordForm, type: :model do
           expect(user.reload.purification_time.remaining_time).to eq 600
         end
       end
+    end
+  end
+
+  # =========================================================
+  # 二重登録の検知
+  # =========================================================
+  describe "#already_recorded?" do
+    let(:started_at) { Time.zone.parse("2026-11-27 10:00:00") }
+
+    it "同じ開始時刻（秒単位）の記録があれば true（URL の値はミリ秒付き）" do
+      create(:activity_record, user: user, light_time: light_time, started_at: started_at)
+      form = described_class.new(valid_attributes.merge(started_at: (started_at + 0.456).iso8601(3)))
+      expect(form.already_recorded?(user)).to be true
+    end
+
+    it "他ユーザーの同じ開始時刻の記録では false" do
+      create(:activity_record, started_at: started_at)
+      form = described_class.new(valid_attributes.merge(started_at: started_at))
+      expect(form.already_recorded?(user)).to be false
+    end
+
+    it "started_at が nil なら false" do
+      form = described_class.new(valid_attributes.merge(started_at: nil))
+      expect(form.already_recorded?(user)).to be false
+    end
+  end
+
+  describe "#save（同じ計測の二重登録）" do
+    before { described_class.new(valid_attributes).save(user) }
+
+    it "2 回目は false を返し、duplicate? が true になり、記録は増えない" do
+      second = described_class.new(valid_attributes)
+
+      aggregate_failures do
+        expect { expect(second.save(user)).to be false }.not_to change(ActivityRecord, :count)
+        expect(second.duplicate?).to be true
+      end
+    end
+
+    it "別の計測で起きた RecordNotUnique は重複扱いにせず投げ直す" do
+      # 活動記録の INSERT 以外（浄化タイマーの作成など）で一意制約に当たったケース
+      allow(PurificationReward).to receive(:grant!).and_raise(ActiveRecord::RecordNotUnique)
+      other = described_class.new(valid_attributes.merge(started_at: 2.hours.ago))
+
+      expect { other.save(user) }.to raise_error(ActiveRecord::RecordNotUnique)
     end
   end
 end

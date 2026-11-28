@@ -875,4 +875,63 @@ RSpec.describe "ActivityRecords システムテスト", type: :system do
       end
     end
   end
+
+  # =========================================================
+  # 登録後のブラウザバック（二重登録の防止）
+  # =========================================================
+  describe "登録後のブラウザバック" do
+    let(:form_params) do
+      {
+        activity_record_form: {
+          started_at:     1.hour.ago.iso8601,
+          ended_at:       Time.current.iso8601,
+          total_duration: 60,
+          task:           "システムテストタスク",
+          light_time_id:  light_time.id
+        }
+      }
+    end
+
+    def choose_all_ratings
+      %w[satisfaction progress quality focus fatigue].each do |attr|
+        find("input[name='activity_record_form[#{attr}]'][value='3']").choose
+      end
+    end
+
+    # 実際の流れではタイマー画面が location.replace でフォームに置き換わるので、
+    # 履歴は「マイページ → 登録フォーム」になる
+    before do
+      visit mypage_path
+      visit new_activity_record_path(form_params)
+    end
+
+    it "登録後に戻るボタンを押すとマイページに戻ること" do
+      choose_all_ratings
+      click_on "記録する"
+      expect(page).to have_current_path(activity_records_path)
+      expect(page).to have_content(
+        I18n.t("defaults.flash_message.created", item: ActivityRecordForm.model_name.human)
+      )
+
+      page.go_back
+      expect(page).to have_current_path(mypage_path)
+    end
+
+    it "入力エラーのあとに登録しても、戻るボタンでマイページに戻ること" do
+      click_on "記録する" # 評価未選択 → 422 で再表示
+      expect(page).to have_content(
+        I18n.t("defaults.flash_message.not_created", item: ActivityRecordForm.model_name.human)
+      )
+
+      choose_all_ratings
+      click_on "記録する"
+      expect(page).to have_current_path(activity_records_path)
+      expect(page).to have_content(
+        I18n.t("defaults.flash_message.created", item: ActivityRecordForm.model_name.human)
+      )
+
+      page.go_back
+      expect(page).to have_current_path(mypage_path)
+    end
+  end
 end

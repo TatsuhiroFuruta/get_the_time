@@ -14,6 +14,9 @@ class ActivityRecordsController < ApplicationController
       return
     end
     @form = ActivityRecordForm.new(activity_record_form_params)
+
+    # 登録後にブラウザの戻る・閲覧履歴からフォームの URL を開き直しても、同じ計測を二重に登録させない
+    redirect_to_already_recorded if @form.already_recorded?(current_user)
   end
 
   def create
@@ -29,6 +32,9 @@ class ActivityRecordsController < ApplicationController
       end
 
       redirect_to activity_records_path, notice: t("defaults.flash_message.created", item: ActivityRecordForm.model_name.human)
+    elsif @form.duplicate?
+      # 同じ計測の二重登録は何度送り直しても失敗するので、フォームを再表示せず一覧へ移す
+      redirect_to_already_recorded
     else
       set_light_and_dark_times
       flash.now[:alert] = t("defaults.flash_message.not_created", item: ActivityRecordForm.model_name.human)
@@ -80,6 +86,12 @@ class ActivityRecordsController < ApplicationController
   end
 
   private
+
+  # 記録自体は保存済みなので、失敗に見える alert ではなく notice で知らせる
+  # （ボタンの連打や 2 つのタブからの同時送信では、成功のメッセージより先にこちらが表示されることがある）
+  def redirect_to_already_recorded
+    redirect_to activity_records_path, notice: t("activity_records.flash_message.already_recorded")
+  end
 
   # 浄化タイマーが実際に計測中の間は、光の時間の活動を開始させない。
   # 浄化タイマーはタブを閉じても走り続けるサーバ側の状態なので、この向きの

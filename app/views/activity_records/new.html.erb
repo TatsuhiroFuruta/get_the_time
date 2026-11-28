@@ -9,7 +9,8 @@
       光の時間の活動記録登録
     </h1>
 
-    <%= form_with model: @form, url: activity_records_path, class: "space-y-4", data: { action: "submit->activity-lock#release" } do |f| %>
+    <%# 登録成功時のリダイレクトで履歴のフォームを一覧に置き換え、戻るボタンでマイページへ戻す（二重登録の防止 #349） %>
+    <%= form_with model: @form, url: activity_records_path, class: "space-y-4", data: { action: "submit->activity-lock#release", turbo_action: "replace" } do |f| %>
       <%= render "shared/error_messages", object: @form %>
 
       <!-- 時間 -->
