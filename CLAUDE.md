@@ -101,9 +101,9 @@ System Spec が失敗した場合は `tmp/screenshots` のスクリーンショ�
 
 計測結果はサーバーが裏付けます（#355）。ブラウザの送信値だけでは計測時間を水増しできてしまうためです。
 - 初回スタート時に `POST /activity_records/start_measurement` がサーバーの時刻（秒単位）を `users.measurement_started_at` に保存します（`User#start_measurement!`）。浄化タイマーが計測中なら 409（`{counting: true}`）で拒否します。ポモドーロの JS は、この呼び出しに失敗したらスタートしません。
-- `ActivityRecordForm#save` はユーザー行をロックし、送信された `started_at` を `measurement_started_at` と秒精度で照合します。**一致したときだけ登録し、使った値は空に戻します。** 登録される `started_at` は送信値ではなくサーバー側の値です。一致しなければ、同じ計測の記録がすでにあれば `duplicate?`、なければ `invalid_measurement?` になり、コントローラはマイページへリダイレクトして alert を出します（`new` / `create` の両方）。
+- `ActivityRecordForm#save` はユーザー行をロックし、送信された `started_at` を `measurement_started_at` と秒精度で照合します。**一致したときだけ登録し、使った値は空に戻します。** 登録される `started_at` は送信値ではなくサーバー側の値です。一致しなければ、同じ計測の記録がすでにあれば `duplicate?`（一覧へ notice）、なければ `invalid_measurement?`（マイページへ alert）になります（`new` / `create` の両方）。
 - `total_duration` はブラウザから受け取りません。`started_at` と、現在時刻で切り詰めた `ended_at`（`measured_ended_at`）からサーバーで計算します。JS は「サーバーの開始時刻 + ブラウザの経過時間」を `ended_at` として送ります。
-- **`start_measurement` を経由しない計測は登録できません。** 活動記録の登録をテストするときは、先に `user.start_measurement!` で開始時刻を記録してください。
+- **`start_measurement` を経由しない計測は登録できません。** 活動記録の登録をテストするときは、先に `user.start_measurement!`（時刻を固定したいときは `user.update_column(:measurement_started_at, ...)`）で開始時刻を記録してください。
 
 ### ポモドーロ / タイマーのルーティング
 
