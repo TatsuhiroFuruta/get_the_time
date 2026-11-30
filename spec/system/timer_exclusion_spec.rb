@@ -149,7 +149,7 @@ RSpec.describe "タイマーの排他制御", type: :system do
       page.execute_script(<<~JS)
         const el = document.querySelector('[data-controller="pomodoro"]')
         const controller = window.Stimulus.getControllerForElementAndIdentifier(el, 'pomodoro')
-        controller.isPurificationCounting = () => new Promise(r => { window.__resolvePurification = () => r(false) })
+        controller.requestMeasurementStart = () => new Promise(r => { window.__resolvePurification = () => r({ status: "started", startedAt: new Date().toISOString() }) })
         controller.startButtonTarget.click()
       JS
 

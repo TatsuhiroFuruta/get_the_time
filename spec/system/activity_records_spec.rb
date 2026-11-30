@@ -163,7 +163,7 @@ RSpec.describe "ActivityRecords システムテスト", type: :system do
         end
       end
 
-      it "浄化タイマーの問い合わせ中に二度押ししても作業タイマーが二重に走らないこと" do
+      it "スタートの記録中に二度押ししても作業タイマーが二重に走らないこと" do
         page.execute_script(<<~JS)
           const el = document.querySelector('[data-controller="pomodoro"]')
           const controller = window.Stimulus.getControllerForElementAndIdentifier(el, 'pomodoro')
@@ -173,7 +173,7 @@ RSpec.describe "ActivityRecords システムテスト", type: :system do
           el.dataset.pomodoroWorkDurationValue = 60
 
           // fetch の往復を 1 秒に引き伸ばして、二度押しが入る窓を作る
-          controller.isPurificationCounting = () => new Promise(r => setTimeout(() => r(false), 1000))
+          controller.requestMeasurementStart = () => new Promise(r => setTimeout(() => r({ status: "started", startedAt: new Date().toISOString() }), 1000))
 
           // 作られた setInterval の間隔を記録する（startTimer は 1000ms）
           window.__intervalMs = []
@@ -337,6 +337,54 @@ RSpec.describe "ActivityRecords システムテスト", type: :system do
           end
 
           expect(page).to have_current_path(new_activity_record_path, ignore_query: true, wait: 10)
+        end
+
+        it "スタート → 終了 → 評価を選んで記録すると登録でき、開始時刻がサーバーの記録と一致すること" do
+          relax_timer_durations
+          click_on "スタート", visible: true
+          expect(page).to have_button("終了する", visible: true, wait: 5)
+
+          server_started_at = user.reload.measurement_started_at
+          expect(server_started_at).to be_present
+
+          accept_confirm("終了してよろしいでしょうか？") do
+            within('[data-pomodoro-target="workScreen"]') do
+              click_on "終了する", visible: true
+            end
+          end
+          expect(page).to have_current_path(new_activity_record_path, ignore_query: true, wait: 10)
+
+          %w[satisfaction progress quality focus fatigue].each do |attr|
+            find("input[name='activity_record_form[#{attr}]'][value='3']").choose
+          end
+          click_on "記録する"
+
+          aggregate_failures do
+            expect(page).to have_content(
+              I18n.t("defaults.flash_message.created", item: ActivityRecordForm.model_name.human)
+            )
+            expect(user.activity_records.last.started_at.to_i).to eq(server_started_at.to_i)
+            expect(user.reload.measurement_started_at).to be_nil
+          end
+        end
+
+        it "スタートの記録に失敗すると計測を始めず、スタートボタンが戻ること" do
+          page.execute_script(<<~JS)
+            const originalFetch = window.fetch
+            window.fetch = (url, ...rest) => {
+              if (String(url).includes("start_measurement")) return Promise.reject(new TypeError("offline"))
+              return originalFetch(url, ...rest)
+            }
+          JS
+
+          accept_alert("計測を開始できませんでした。通信環境を確認して、もう一度お試しください") do
+            click_on "スタート", visible: true
+          end
+
+          aggregate_failures do
+            expect(page).to have_button("スタート", visible: true)
+            expect(page).to have_link("キャンセル", visible: true)
+          end
         end
 
         it "確認ダイアログをキャンセルするとタイマーが継続すること" do
