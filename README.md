@@ -165,6 +165,7 @@ erDiagram
     string uid "外部ログインのID"
     boolean guest "ゲストユーザーか"
     datetime last_request_at
+    datetime measurement_started_at "計測中の活動のスタート時刻"
     datetime created_at
     datetime updated_at
   }
