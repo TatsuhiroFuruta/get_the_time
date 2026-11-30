@@ -14,6 +14,41 @@ RSpec.describe "ActivityRecords", type: :request do
   before { sign_in user }
 
   # =========================================================
+  # POST /activity_records/start_measurement
+  # =========================================================
+  describe "POST /activity_records/start_measurement" do
+    it "秒単位の時刻を保存し、同じ値を返すこと" do
+      travel_to(Time.zone.parse("2026-11-29 10:00:00.789")) do
+        post start_measurement_activity_records_path, as: :json
+      end
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body["started_at"]).to eq("2026-11-29T10:00:00+09:00")
+      expect(user.reload.measurement_started_at).to eq(Time.zone.parse("2026-11-29 10:00:00"))
+    end
+
+    it "浄化タイマーが計測中なら 409 を返し、保存しないこと" do
+      create(:purification_time, :running, user: user)
+
+      post start_measurement_activity_records_path, as: :json
+
+      expect(response).to have_http_status(:conflict)
+      expect(response.parsed_body).to eq({ "counting" => true })
+      expect(user.reload.measurement_started_at).to be_nil
+    end
+
+    it "既存の値を上書きすること" do
+      user.update_column(:measurement_started_at, 1.day.ago.change(usec: 0))
+
+      freeze_time do
+        post start_measurement_activity_records_path, as: :json
+
+        expect(user.reload.measurement_started_at).to eq(Time.current.change(usec: 0))
+      end
+    end
+  end
+
+  # =========================================================
   # GET /activity_records (index)
   # =========================================================
   describe "GET /activity_records" do

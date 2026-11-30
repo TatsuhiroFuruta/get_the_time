@@ -85,6 +85,17 @@ class ActivityRecordsController < ApplicationController
     @pomodoro_setting = current_user.pomodoro_setting
   end
 
+  # ポモドーロのスタート時刻をサーバーに記録する（JSON）。
+  # 登録時にこの時刻と突き合わせて、計測結果の改ざんを検出する。
+  # 浄化タイマーが計測中なら光の時間を始められないので、409 を返して保存しない。
+  def start_measurement
+    if current_user.purification_time&.counting?
+      render json: { counting: true }, status: :conflict
+    else
+      render json: { started_at: current_user.start_measurement!.iso8601 }
+    end
+  end
+
   private
 
   # 記録自体は保存済みなので、失敗に見える alert ではなく notice で知らせる
