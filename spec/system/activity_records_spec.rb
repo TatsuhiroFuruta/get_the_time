@@ -163,6 +163,9 @@ RSpec.describe "ActivityRecords システムテスト", type: :system do
         end
       end
 
+      # スタートの記録（POST /activity_records/start_measurement）は、浄化タイマーが計測中かどうかの
+      # 判定も兼ねる（以前の「浄化タイマーの問い合わせ」に当たる）。このテストは判定の結果ではなく、
+      # その応答を待っている間の二度押しだけを見るため、応答は常に started に差し替える。
       it "スタートの記録中に二度押ししても作業タイマーが二重に走らないこと" do
         page.execute_script(<<~JS)
           const el = document.querySelector('[data-controller="pomodoro"]')
