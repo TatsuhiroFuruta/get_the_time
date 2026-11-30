@@ -31,8 +31,11 @@ class ActivityRecordForm
 
   # ===== 保存処理 =====
   def save(user)
-    @duplicate = @invalid_measurement = @saved = false
+    @duplicate = @invalid_measurement = false
     @granted_purification_minutes = nil
+    # raise ActiveRecord::Rollback は transaction が握りつぶして何事もなく抜けるため、
+    # ブロックの最後まで到達したか（= 保存できたか）をこの変数で確かめる
+    saved = false
 
     ActiveRecord::Base.transaction do
       # 照合に使う開始時刻は、ロック後に読み直した値を使う（lock! は reload する）。
@@ -84,10 +87,10 @@ class ActivityRecordForm
 
       # 浄化タイマーの付与（当日累計から算出。乱数を含むためここで 1 回だけ実行し、実値を保持）
       @granted_purification_minutes = PurificationReward.grant!(user, activity_record)
-      @saved = true
+      saved = true
     end
 
-    @saved == true
+    saved
   rescue ActiveRecord::RecordInvalid => e
     Rails.logger.error e.full_message
     false
