@@ -187,6 +187,11 @@ export default class extends Controller {
       if (!response.ok) return { status: "failed" }
 
       const data = await response.json()
+      // ✅ started_at が欠けている・日付として読めない応答を started として扱うと、
+      //    タイマーは動くのに保存時（toISOString）で初めて例外になる。ここで失敗に倒す。
+      //    started_at は秒精度で、サーバーはこの値の一致で登録を許可する。
+      if (isNaN(new Date(data.started_at).getTime())) return { status: "failed" }
+
       return { status: "started", startedAt: data.started_at }
     } catch {
       return { status: "failed" }

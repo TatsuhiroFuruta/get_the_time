@@ -384,7 +384,14 @@ RSpec.describe "ActivityRecords システムテスト", type: :system do
           aggregate_failures do
             expect(page).to have_button("スタート", visible: true)
             expect(page).to have_link("キャンセル", visible: true)
+            expect(page).to have_no_button("終了する", visible: true)
+            expect(user.reload.measurement_started_at).to be_nil
           end
+
+          # タイマーが動き出していないこと（作業3秒なら 1 秒後には表示が減っているはず）
+          sleep 1.5
+          expect(page).to have_no_content("00:02")
+          expect(page.evaluate_script("Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller=\"pomodoro\"]'), 'pomodoro').timerInterval")).to be_nil
         end
 
         it "確認ダイアログをキャンセルするとタイマーが継続すること" do
