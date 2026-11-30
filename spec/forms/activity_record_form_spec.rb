@@ -5,11 +5,13 @@ RSpec.describe ActivityRecordForm, type: :model do
   let!(:light_time) { create(:light_time, :current, user: user) }
   let!(:dark_time)  { create(:dark_time, user: user) }
 
+  # 計測の開始時刻。サーバーに記録される値は秒精度なので、秒未満を落としておく
+  let(:started_at) { 1.hour.ago.change(usec: 0) }
+
   let(:valid_attributes) do
     {
-      started_at:                1.hour.ago,
-      ended_at:                  Time.current,
-      total_duration:            60,
+      started_at:                started_at,
+      ended_at:                  started_at + 60.minutes,
       idle_duration:             5,
       satisfaction:              3,
       progress:                  3,
@@ -25,6 +27,9 @@ RSpec.describe ActivityRecordForm, type: :model do
   end
 
   subject(:form) { described_class.new(valid_attributes) }
+
+  # サーバー側に計測の開始時刻が記録されている状態にする
+  before { user.update_column(:measurement_started_at, started_at) }
 
   # =========================================================
   # バリデーション
@@ -88,6 +93,63 @@ RSpec.describe ActivityRecordForm, type: :model do
   end
 
   # =========================================================
+  # #total_duration / #measured_ended_at
+  # =========================================================
+  describe "#total_duration" do
+    it "ended_at - started_at の分を切り捨てること" do
+      form = described_class.new(valid_attributes.merge(ended_at: started_at + 25.minutes + 59.seconds))
+      expect(form.total_duration).to eq 25
+    end
+
+    it "ended_at が未来なら現在時刻までで計算すること" do
+      freeze_time do
+        form = described_class.new(valid_attributes.merge(started_at: 30.minutes.ago, ended_at: 1.hour.from_now))
+        expect(form.total_duration).to eq 30
+      end
+    end
+
+    it "ended_at < started_at なら nil" do
+      form = described_class.new(valid_attributes.merge(ended_at: started_at - 1.minute))
+      expect(form.total_duration).to be_nil
+    end
+
+    it "total_duration を渡すと UnknownAttributeError になること" do
+      expect { described_class.new(valid_attributes.merge(total_duration: 60)) }
+        .to raise_error(ActiveModel::UnknownAttributeError)
+    end
+  end
+
+  # =========================================================
+  # #matches_measurement?
+  # =========================================================
+  describe "#matches_measurement?" do
+    it "URL の表記（ミリ秒付き ISO 8601）でも true" do
+      form = described_class.new(valid_attributes.merge(started_at: started_at.iso8601(3)))
+      expect(form.matches_measurement?(user)).to be true
+    end
+
+    it "hidden field の表記（Time#to_s）でも true" do
+      form = described_class.new(valid_attributes.merge(started_at: started_at.to_s))
+      expect(form.matches_measurement?(user)).to be true
+    end
+
+    it "measurement_started_at が nil なら false" do
+      user.update_column(:measurement_started_at, nil)
+      expect(form.matches_measurement?(user)).to be false
+    end
+
+    it "1 秒違えば false" do
+      user.update_column(:measurement_started_at, started_at + 1.second)
+      expect(form.matches_measurement?(user)).to be false
+    end
+
+    it "ended_at < started_at なら false" do
+      form = described_class.new(valid_attributes.merge(ended_at: started_at - 1.minute))
+      expect(form.matches_measurement?(user)).to be false
+    end
+  end
+
+  # =========================================================
   # #save
   # =========================================================
   describe "#save" do
@@ -133,6 +195,62 @@ RSpec.describe ActivityRecordForm, type: :model do
       end
     end
 
+    context "計測の照合" do
+      it "成功すると measurement_started_at が nil に戻ること" do
+        form.save(user)
+        expect(user.reload.measurement_started_at).to be_nil
+      end
+
+      it "保存される total_duration は時刻の差から計算した値で、ended_at は現在時刻で切り詰められること" do
+        freeze_time do
+          start = 30.minutes.ago
+          user.update_column(:measurement_started_at, start)
+          form = described_class.new(valid_attributes.merge(started_at: start, ended_at: 1.hour.from_now))
+          form.save(user)
+
+          activity_record = ActivityRecord.last
+          aggregate_failures do
+            expect(activity_record.total_duration).to eq 30
+            expect(activity_record.ended_at).to eq Time.current
+          end
+        end
+      end
+
+      context "measurement_started_at と一致しないとき" do
+        before { user.update_column(:measurement_started_at, started_at + 1.minute) }
+
+        it "false を返し、invalid_measurement? が true で、何も変わらないこと" do
+          purification_time = user.create_purification_time! if user.purification_time.nil?
+          purification_time ||= user.purification_time
+          remaining = purification_time.reload.remaining_time
+          blocks = purification_time.granted_blocks_count
+
+          aggregate_failures do
+            expect { expect(form.save(user)).to be false }.not_to change(ActivityRecord, :count)
+            expect(form.invalid_measurement?).to be true
+            expect(form.duplicate?).to be false
+            expect(purification_time.reload.remaining_time).to eq remaining
+            expect(purification_time.granted_blocks_count).to eq blocks
+          end
+        end
+
+        it "評価が範囲外でも invalid_measurement? が true になること（照合が先）" do
+          form.satisfaction = 0
+          form.save(user)
+          expect(form.invalid_measurement?).to be true
+        end
+      end
+
+      it "バリデーションで失敗すると measurement_started_at が残ること" do
+        form.satisfaction = 0
+        form.save(user)
+        aggregate_failures do
+          expect(form.invalid_measurement?).to be false
+          expect(user.reload.measurement_started_at).to eq started_at
+        end
+      end
+    end
+
     context "バリデーションエラーのとき（satisfaction = 0）" do
       before { form.satisfaction = 0 }
 
@@ -168,7 +286,7 @@ RSpec.describe ActivityRecordForm, type: :model do
       before { allow(PurificationReward).to receive(:sample_minutes).and_return(10) }
 
       it "当日累計が 30 分に満たないときは付与されないこと" do
-        form = described_class.new(valid_attributes.merge(total_duration: 25, idle_duration: 0))
+        form = described_class.new(valid_attributes.merge(ended_at: started_at + 25.minutes, idle_duration: 0))
 
         aggregate_failures do
           expect(form.save(user)).to be true
@@ -177,10 +295,12 @@ RSpec.describe ActivityRecordForm, type: :model do
       end
 
       it "25 分を 2 回保存すると 2 回目で付与されること" do
-        first  = described_class.new(valid_attributes.merge(total_duration: 25, idle_duration: 0))
-        # 別の計測なので開始時刻を変える（(user_id, started_at) は一意）
-        second = described_class.new(valid_attributes.merge(started_at: 30.minutes.ago, total_duration: 25, idle_duration: 0))
+        first  = described_class.new(valid_attributes.merge(ended_at: started_at + 25.minutes, idle_duration: 0))
+        # 別の計測なので開始時刻を変える（(user_id, started_at) は一意）。サーバー側の開始時刻も新しくする
+        second_started_at = started_at + 30.minutes
+        second = described_class.new(valid_attributes.merge(started_at: second_started_at, ended_at: second_started_at + 25.minutes, idle_duration: 0))
         first.save(user)
+        user.update_column(:measurement_started_at, second_started_at)
         second.save(user)
 
         aggregate_failures do
@@ -225,13 +345,16 @@ RSpec.describe ActivityRecordForm, type: :model do
       aggregate_failures do
         expect { expect(second.save(user)).to be false }.not_to change(ActivityRecord, :count)
         expect(second.duplicate?).to be true
+        expect(second.invalid_measurement?).to be false
       end
     end
 
     it "別の計測で起きた RecordNotUnique は重複扱いにせず投げ直す" do
       # 活動記録の INSERT 以外（浄化タイマーの作成など）で一意制約に当たったケース
       allow(PurificationReward).to receive(:grant!).and_raise(ActiveRecord::RecordNotUnique)
-      other = described_class.new(valid_attributes.merge(started_at: 2.hours.ago))
+      other_started_at = 2.hours.ago.change(usec: 0)
+      user.update_column(:measurement_started_at, other_started_at)
+      other = described_class.new(valid_attributes.merge(started_at: other_started_at, ended_at: other_started_at + 30.minutes))
 
       expect { other.save(user) }.to raise_error(ActiveRecord::RecordNotUnique)
     end
