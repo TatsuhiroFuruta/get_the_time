@@ -18,7 +18,8 @@ RSpec.describe "ActivityRecords", type: :request do
   # =========================================================
   describe "POST /activity_records/start_measurement" do
     it "秒単位の時刻を保存し、同じ値を返すこと" do
-      travel_to(Time.zone.parse("2026-11-29 10:00:00.789")) do
+      # travel_to は既定で秒未満を落とすため、with_usec: true で .789 を実装まで届ける
+      travel_to(Time.zone.parse("2026-11-29 10:00:00.789"), with_usec: true) do
         post start_measurement_activity_records_path, as: :json
       end
 

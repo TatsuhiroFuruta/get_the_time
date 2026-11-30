@@ -392,6 +392,28 @@ RSpec.describe "ActivityRecords システムテスト", type: :system do
           expect(page.evaluate_script("Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller=\"pomodoro\"]'), 'pomodoro').timerInterval")).to be_nil
         end
 
+        it "セッション切れ・CSRF トークン切れ（422）でスタートの記録に失敗すると、ページを読み込み直すこと" do
+          page.execute_script(<<~JS)
+            window.__beforeReload = true
+            const originalFetch = window.fetch
+            window.fetch = (url, ...rest) => {
+              if (String(url).includes("start_measurement")) return Promise.resolve(new Response("", { status: 422 }))
+              return originalFetch(url, ...rest)
+            }
+          JS
+
+          accept_alert("ページの有効期限が切れました。ページを読み込み直します") do
+            click_on "スタート", visible: true
+          end
+
+          # 読み込み直すと window が作り直され、テストで付けた目印が消える
+          page.document.synchronize do
+            raise Capybara::ExpectationNotMet, "ページが読み込み直されていない" unless page.evaluate_script("window.__beforeReload").nil?
+          end
+          expect(page).to have_button("スタート", visible: true)
+          expect(user.reload.measurement_started_at).to be_nil
+        end
+
         it "確認ダイアログをキャンセルするとタイマーが継続すること" do
           relax_timer_durations
           click_on "スタート", visible: true

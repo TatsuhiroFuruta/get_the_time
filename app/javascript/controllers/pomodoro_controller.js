@@ -138,6 +138,15 @@ export default class extends Controller {
       // ✅ 通信失敗時は計測を始めない。サーバーに開始時刻の記録が無いと、あとで活動記録を
       //    登録できない（サーバーの記録と一致しない計測は登録を拒否される）。計測してから
       //    登録できないと分かる最悪の体験を避け、押す前の状態へ戻して再試行させる。
+      // ✅ セッション切れ（401）や、別タブでのログインし直しで CSRF トークンが古くなった（422）
+      //    場合は、押し直しても成功しない。「通信環境を確認」と案内すると的外れなので、
+      //    ページを読み込み直してトークンを新しくする（セッション切れならログイン画面へ移る）。
+      if (result.status === "expired") {
+        alert("ページの有効期限が切れました。ページを読み込み直します")
+        location.reload()
+        return
+      }
+
       if (result.status === "failed") {
         alert("計測を開始できませんでした。通信環境を確認して、もう一度お試しください")
         this.startButtonTarget.classList.remove("hidden")
@@ -171,7 +180,7 @@ export default class extends Controller {
 
   // スタート時刻をサーバーに記録させる。浄化タイマーの計測中かどうかの判定も兼ねる
   // （サーバー側の状態なので localStorage では判定できない、非対称なガード）。
-  // 戻り値: { status: "started", startedAt } / { status: "counting" } / { status: "failed" }
+  // 戻り値: { status: "started", startedAt } / { status: "counting" } / { status: "expired" } / { status: "failed" }
   async requestMeasurementStart() {
     try {
       const csrfToken = document.querySelector("meta[name='csrf-token']")?.content
@@ -184,6 +193,7 @@ export default class extends Controller {
       })
 
       if (response.status === 409) return { status: "counting" }
+      if (response.status === 401 || response.status === 422) return { status: "expired" }
       if (!response.ok) return { status: "failed" }
 
       const data = await response.json()
