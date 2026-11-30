@@ -1,6 +1,9 @@
 import { Controller } from "@hotwired/stimulus"
 import { acquire, renew, orphan, HEARTBEAT_MS } from "../lib/activity_lock"
 
+// スタートの記録が 401 / 422 で失敗し、ページを読み込み直したことの目印（sessionStorage のキー）
+const EXPIRED_START_RELOADED_KEY = "gtt:expired_start_reloaded"
+
 // Connects to data-controller="pomodoro"
 export default class extends Controller {
   static targets = ["workScreen", "breakScreen", "motivationScreen", "display", "savedTask", "taskInput", "startButton", "cancelButton", "finishButton", "motivationButton", "pomodoroCount"]
@@ -135,19 +138,23 @@ export default class extends Controller {
         return
       }
 
-      // ✅ 通信失敗時は計測を始めない。サーバーに開始時刻の記録が無いと、あとで活動記録を
-      //    登録できない（サーバーの記録と一致しない計測は登録を拒否される）。計測してから
-      //    登録できないと分かる最悪の体験を避け、押す前の状態へ戻して再試行させる。
       // ✅ セッション切れ（401）や、別タブでのログインし直しで CSRF トークンが古くなった（422）
       //    場合は、押し直しても成功しない。「通信環境を確認」と案内すると的外れなので、
       //    ページを読み込み直してトークンを新しくする（セッション切れならログイン画面へ移る）。
-      if (result.status === "expired") {
+      //    ただし読み込み直しは 1 回だけ。直後にまた 401 / 422 になるなら原因は別にあり、
+      //    読み込み直しを繰り返すと二度とスタートできなくなるので、下の失敗扱いに回す。
+      if (result.status === "expired" && !this.reloadedForExpiredStart()) {
+        this.markReloadedForExpiredStart()
         alert("ページの有効期限が切れました。ページを読み込み直します")
         location.reload()
         return
       }
 
-      if (result.status === "failed") {
+      // ✅ 通信失敗時は計測を始めない。サーバーに開始時刻の記録が無いと、あとで活動記録を
+      //    登録できない（サーバーの記録と一致しない計測は登録を拒否される）。計測してから
+      //    登録できないと分かる最悪の体験を避け、押す前の状態へ戻して再試行させる。
+      if (result.status === "expired" || result.status === "failed") {
+        this.clearReloadedForExpiredStart()
         alert("計測を開始できませんでした。通信環境を確認して、もう一度お試しください")
         this.startButtonTarget.classList.remove("hidden")
         return
@@ -158,6 +165,7 @@ export default class extends Controller {
       //    閉じ込め、同じブラウザの時計同士の差なので時計がずれていても影響しない。
       this.serverStartedAt = new Date(result.startedAt)
       this.firstStartedAt = new Date()
+      this.clearReloadedForExpiredStart()
       // ✅ 離脱警告を有効化
       this.addBeforeUnloadListener()
       // ✅ ここから活動記録の登録完了までを「光の時間の活動中」とし、浄化タイマーを排他する
@@ -176,6 +184,33 @@ export default class extends Controller {
     }
 
     this.startTimer()
+  }
+
+  // 401 / 422 によるページの読み込み直しを、このタブですでに 1 回行ったか。
+  // 読み込み直すとコントローラの状態は消えるので、タブ単位の sessionStorage に残す。
+  // sessionStorage が使えない環境では「読み込み直し済み」とみなし、繰り返しを避ける。
+  reloadedForExpiredStart() {
+    try {
+      return sessionStorage.getItem(EXPIRED_START_RELOADED_KEY) !== null
+    } catch {
+      return true
+    }
+  }
+
+  markReloadedForExpiredStart() {
+    try {
+      sessionStorage.setItem(EXPIRED_START_RELOADED_KEY, "1")
+    } catch {
+      // 記録できなくても読み込み直し自体は行う
+    }
+  }
+
+  clearReloadedForExpiredStart() {
+    try {
+      sessionStorage.removeItem(EXPIRED_START_RELOADED_KEY)
+    } catch {
+      // 消せなくても次回は失敗扱いになるだけで、スタートは妨げない
+    }
   }
 
   // スタート時刻をサーバーに記録させる。浄化タイマーの計測中かどうかの判定も兼ねる

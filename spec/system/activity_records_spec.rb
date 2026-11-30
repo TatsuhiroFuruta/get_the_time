@@ -392,26 +392,57 @@ RSpec.describe "ActivityRecords システムテスト", type: :system do
           expect(page.evaluate_script("Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller=\"pomodoro\"]'), 'pomodoro').timerInterval")).to be_nil
         end
 
-        it "セッション切れ・CSRF トークン切れ（422）でスタートの記録に失敗すると、ページを読み込み直すこと" do
+        # スタートの記録への応答を、指定したステータスに差し替える。
+        # 読み込み直しを見分けるため、読み込み直すと消える目印の要素も足しておく。
+        # 「読み込み直し済み」の印は sessionStorage（タブ単位）にあり、例をまたいで残るので最初に消す。
+        def stub_start_measurement_status(status)
           page.execute_script(<<~JS)
-            window.__beforeReload = true
+            sessionStorage.removeItem("gtt:expired_start_reloaded")
+
+            const marker = document.createElement("div")
+            marker.id = "before-reload-marker"
+            document.body.appendChild(marker)
+
             const originalFetch = window.fetch
             window.fetch = (url, ...rest) => {
-              if (String(url).includes("start_measurement")) return Promise.resolve(new Response("", { status: 422 }))
+              if (String(url).includes("start_measurement")) return Promise.resolve(new Response("", { status: #{status} }))
               return originalFetch(url, ...rest)
             }
           JS
+        end
 
-          accept_alert("ページの有効期限が切れました。ページを読み込み直します") do
+        # 401 はセッション切れ、422 は CSRF トークン切れ（別タブでのログインし直しなど）
+        [ 401, 422 ].each do |status|
+          it "スタートの記録が #{status} で失敗すると、ページを読み込み直すこと" do
+            stub_start_measurement_status(status)
+
+            accept_alert("ページの有効期限が切れました。ページを読み込み直します") do
+              click_on "スタート", visible: true
+            end
+
+            aggregate_failures do
+              expect(page).to have_no_css("#before-reload-marker")
+              expect(page).to have_button("スタート", visible: true)
+            end
+          end
+        end
+
+        it "読み込み直した直後にまた 422 になったら、読み込み直しを繰り返さず失敗として扱うこと" do
+          stub_start_measurement_status(422)
+          # 1 回目の読み込み直しを済ませた状態にする
+          page.execute_script("sessionStorage.setItem('gtt:expired_start_reloaded', '1')")
+
+          accept_alert("計測を開始できませんでした。通信環境を確認して、もう一度お試しください") do
             click_on "スタート", visible: true
           end
 
-          # 読み込み直すと window が作り直され、テストで付けた目印が消える
-          page.document.synchronize do
-            raise Capybara::ExpectationNotMet, "ページが読み込み直されていない" unless page.evaluate_script("window.__beforeReload").nil?
+          aggregate_failures do
+            expect(page).to have_css("#before-reload-marker")
+            expect(page).to have_button("スタート", visible: true)
+            expect(page).to have_no_button("終了する", visible: true)
+            # 次に読み込み直しが必要になったときのため、目印は消しておく
+            expect(page.evaluate_script("sessionStorage.getItem('gtt:expired_start_reloaded')")).to be_nil
           end
-          expect(page).to have_button("スタート", visible: true)
-          expect(user.reload.measurement_started_at).to be_nil
         end
 
         it "確認ダイアログをキャンセルするとタイマーが継続すること" do
