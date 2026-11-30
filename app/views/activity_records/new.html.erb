@@ -15,7 +15,7 @@
 
       <!-- 時間 -->
       <p class="text-center text-sm mb-6">
-        <%= format_datetime(@form.started_at) %> ~ <%= format_datetime(@form.ended_at) %>
+        <%= format_datetime(@form.started_at) %> ~ <%= format_datetime(@form.measured_ended_at) %>
       </p>
 
       <%= f.hidden_field :started_at %>

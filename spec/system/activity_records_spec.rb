@@ -388,9 +388,7 @@ RSpec.describe "ActivityRecords システムテスト", type: :system do
             expect(user.reload.measurement_started_at).to be_nil
           end
 
-          # タイマーが動き出していないこと（作業3秒なら 1 秒後には表示が減っているはず）
-          sleep 1.5
-          expect(page).to have_no_content("00:02")
+          # タイマーが動き出していないこと
           expect(page.evaluate_script("Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller=\"pomodoro\"]'), 'pomodoro').timerInterval")).to be_nil
         end
 

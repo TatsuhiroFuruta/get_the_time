@@ -136,6 +136,7 @@ class ActivityRecordsController < ApplicationController
     @dark_time = current_user.dark_time
   end
 
+  # total_duration はサーバーで計算するので受け取らない（#355）。
   def activity_record_form_params
     params.require(:activity_record_form).permit(
     :started_at, :ended_at, :task,
@@ -145,7 +146,6 @@ class ActivityRecordsController < ApplicationController
     )
   end
 
-  # 計測結果はサーバーで計算する（#355）。
   # 計測結果（started_at / ended_at / total_duration）は編集させない。
   # 浄化タイマーの付与数は当日累計（ACTIVITY_AT の日付ごとの SUM(total_duration)）と払い出し台帳の
   # 差で決まるため、後から書き換えられると当日累計を水増しでき、計測していない時間のぶんまで
