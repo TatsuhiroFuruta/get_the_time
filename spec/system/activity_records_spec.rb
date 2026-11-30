@@ -411,59 +411,19 @@ RSpec.describe "ActivityRecords システムテスト", type: :system do
           JS
         end
 
-        def expired_start_reloaded_mark
-          page.evaluate_script("sessionStorage.getItem('gtt:expired_start_reloaded')")
-        end
-
-        context "スタートの記録がトークン切れ・セッション切れで失敗したとき" do
-          # 「読み込み直し済み」の印は sessionStorage（タブ単位）にあり、Capybara のリセットでは
-          # 消えないため、例をまたいで残らないよう前後で消す
-          before { page.execute_script("sessionStorage.removeItem('gtt:expired_start_reloaded')") }
-          after { page.execute_script("sessionStorage.removeItem('gtt:expired_start_reloaded')") }
-
-          # 401 はセッション切れ、422 は CSRF トークン切れ（別タブでのログインし直しなど）
-          [ 401, 422 ].each do |status|
-            it "#{status} ならページを読み込み直し、読み込み直したことを記録すること" do
-              stub_start_measurement_status(status)
-
-              accept_alert("ページの有効期限が切れました。ページを読み込み直します") do
-                click_on "スタート", visible: true
-              end
-
-              aggregate_failures do
-                expect(page).to have_no_css("#before-reload-marker")
-                expect(page).to have_button("スタート", visible: true)
-                expect(expired_start_reloaded_mark).to be_present
-              end
-            end
-          end
-
-          it "読み込み直した直後にまた 422 になったら、読み込み直しを繰り返さずログインのし直しを案内すること" do
-            stub_start_measurement_status(422)
-            # 直前に 1 回読み込み直した状態にする
-            page.execute_script("sessionStorage.setItem('gtt:expired_start_reloaded', String(Date.now()))")
-
-            accept_alert("ログイン状態を確認できませんでした。ログインし直してから、もう一度お試しください") do
-              click_on "スタート", visible: true
-            end
-
-            aggregate_failures do
-              expect(page).to have_css("#before-reload-marker")
-              expect(page).to have_button("スタート", visible: true)
-              expect(page).to have_no_button("終了する", visible: true)
-            end
-          end
-
-          it "読み込み直しから時間が経っていれば、もう一度読み込み直すこと" do
-            stub_start_measurement_status(422)
-            # 印が残っていても、2 分前のものなら直前の読み込み直しとはみなさない
-            page.execute_script("sessionStorage.setItem('gtt:expired_start_reloaded', String(Date.now() - 2 * 60 * 1000))")
+        # 401 はセッション切れ、422 は CSRF トークン切れ（別タブでのログインし直しなど）
+        [ 401, 422 ].each do |status|
+          it "スタートの記録が #{status} で失敗すると、ページを読み込み直すこと" do
+            stub_start_measurement_status(status)
 
             accept_alert("ページの有効期限が切れました。ページを読み込み直します") do
               click_on "スタート", visible: true
             end
 
-            expect(page).to have_no_css("#before-reload-marker")
+            aggregate_failures do
+              expect(page).to have_no_css("#before-reload-marker")
+              expect(page).to have_button("スタート", visible: true)
+            end
           end
         end
 

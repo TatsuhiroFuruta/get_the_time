@@ -1,14 +1,6 @@
 import { Controller } from "@hotwired/stimulus"
 import { acquire, renew, orphan, HEARTBEAT_MS } from "../lib/activity_lock"
 
-// スタートの記録が 401 / 422 で失敗し、ページを読み込み直したことの目印（sessionStorage のキー）。
-// 値は読み込み直した時刻（ミリ秒）で、EXPIRED_START_RELOAD_WINDOW_MS の間だけ有効とみなす。
-const EXPIRED_START_RELOADED_KEY = "gtt:expired_start_reloaded"
-// 読み込み直しの「直後」とみなす長さ。読み込み直してからスタートを押し直すまでの時間を見込む。
-// 時間で区切るのは、印を消す機会（スタートの成功など）が来ないまま残っても、
-// 後で本当にトークンが切れたときに読み込み直しが働くようにするため。
-const EXPIRED_START_RELOAD_WINDOW_MS = 60 * 1000
-
 // Connects to data-controller="pomodoro"
 export default class extends Controller {
   static targets = ["workScreen", "breakScreen", "motivationScreen", "display", "savedTask", "taskInput", "startButton", "cancelButton", "finishButton", "motivationButton", "pomodoroCount"]
@@ -146,17 +138,10 @@ export default class extends Controller {
       // ✅ セッション切れ（401）や、別タブでのログインし直しで CSRF トークンが古くなった（422）
       //    場合は、押し直しても成功しない。「通信環境を確認」と案内すると的外れなので、
       //    ページを読み込み直してトークンを新しくする（セッション切れならログイン画面へ移る）。
-      //    ただし読み込み直しは 1 回だけ。直後にまた 401 / 422 になるなら原因は別にあり
-      //    （Cookie がブロックされている、など）、読み込み直しを繰り返すと二度とスタートできなく
-      //    なるので、読み込み直さずにログインのし直しを案内する。
+      //    トークン切れ以外の原因（設定の誤りなど）で 401 / 422 が続くと押すたびに読み込み直しに
+      //    なるが、自動で繰り返すわけではなく、その場合はどのみちスタートできない。読み込み直しを
+      //    1 回に限る仕組みは、端のケースが多く複雑になるため入れない（#355 のレビューで判断）。
       if (result.status === "expired") {
-        if (this.reloadedForExpiredStart()) {
-          alert("ログイン状態を確認できませんでした。ログインし直してから、もう一度お試しください")
-          this.startButtonTarget.classList.remove("hidden")
-          return
-        }
-
-        this.markReloadedForExpiredStart()
         alert("ページの有効期限が切れました。ページを読み込み直します")
         location.reload()
         return
@@ -176,7 +161,6 @@ export default class extends Controller {
       //    閉じ込め、同じブラウザの時計同士の差なので時計がずれていても影響しない。
       this.serverStartedAt = new Date(result.startedAt)
       this.firstStartedAt = new Date()
-      this.clearReloadedForExpiredStart()
       // ✅ 離脱警告を有効化
       this.addBeforeUnloadListener()
       // ✅ ここから活動記録の登録完了までを「光の時間の活動中」とし、浄化タイマーを排他する
@@ -195,34 +179,6 @@ export default class extends Controller {
     }
 
     this.startTimer()
-  }
-
-  // 401 / 422 によるページの読み込み直しを、このタブで直前（EXPIRED_START_RELOAD_WINDOW_MS 以内）に
-  // 行ったか。読み込み直すとコントローラの状態は消えるので、タブ単位の sessionStorage に残す。
-  // sessionStorage が使えない環境では「読み込み直し済み」とみなし、繰り返しを避ける。
-  reloadedForExpiredStart() {
-    try {
-      const reloadedAt = Number(sessionStorage.getItem(EXPIRED_START_RELOADED_KEY))
-      return reloadedAt > 0 && Date.now() - reloadedAt < EXPIRED_START_RELOAD_WINDOW_MS
-    } catch {
-      return true
-    }
-  }
-
-  markReloadedForExpiredStart() {
-    try {
-      sessionStorage.setItem(EXPIRED_START_RELOADED_KEY, String(Date.now()))
-    } catch {
-      // 記録できなくても読み込み直し自体は行う
-    }
-  }
-
-  clearReloadedForExpiredStart() {
-    try {
-      sessionStorage.removeItem(EXPIRED_START_RELOADED_KEY)
-    } catch {
-      // 消せなくても印は時間で失効するので、スタートは妨げない
-    }
   }
 
   // スタート時刻をサーバーに記録させる。浄化タイマーの計測中かどうかの判定も兼ねる
