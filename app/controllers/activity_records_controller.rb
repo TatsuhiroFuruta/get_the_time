@@ -16,7 +16,10 @@ class ActivityRecordsController < ApplicationController
     @form = ActivityRecordForm.new(activity_record_form_params)
 
     # 登録後にブラウザの戻る・閲覧履歴からフォームの URL を開き直しても、同じ計測を二重に登録させない
-    redirect_to_already_recorded if @form.already_recorded?(current_user)
+    return redirect_to_already_recorded if @form.already_recorded?(current_user)
+
+    # サーバーに記録されたスタート時刻と一致しない計測（改ざん・別画面での再スタート）はフォームを出さない
+    redirect_to_invalid_measurement unless @form.matches_measurement?(current_user)
   end
 
   def create
@@ -35,6 +38,8 @@ class ActivityRecordsController < ApplicationController
     elsif @form.duplicate?
       # 同じ計測の二重登録は何度送り直しても失敗するので、フォームを再表示せず一覧へ移す
       redirect_to_already_recorded
+    elsif @form.invalid_measurement?
+      redirect_to_invalid_measurement
     else
       set_light_and_dark_times
       flash.now[:alert] = t("defaults.flash_message.not_created", item: ActivityRecordForm.model_name.human)
@@ -104,6 +109,10 @@ class ActivityRecordsController < ApplicationController
     redirect_to activity_records_path, notice: t("activity_records.flash_message.already_recorded")
   end
 
+  def redirect_to_invalid_measurement
+    redirect_to mypage_path, alert: t("activity_records.flash_message.invalid_measurement")
+  end
+
   # 浄化タイマーが実際に計測中の間は、光の時間の活動を開始させない。
   # 浄化タイマーはタブを閉じても走り続けるサーバ側の状態なので、この向きの
   # ガードはサーバで判定する（クライアントの localStorage では判定できない）。
@@ -129,13 +138,14 @@ class ActivityRecordsController < ApplicationController
 
   def activity_record_form_params
     params.require(:activity_record_form).permit(
-    :started_at, :ended_at, :task, :total_duration,
+    :started_at, :ended_at, :task,
     :idle_duration, :satisfaction, :progress,
     :quality, :focus, :fatigue, :light_time_id, :comment,
     :light_time_characteristic, :dark_time_characteristic
     )
   end
 
+  # 計測結果はサーバーで計算する（#355）。
   # 計測結果（started_at / ended_at / total_duration）は編集させない。
   # 浄化タイマーの付与数は当日累計（ACTIVITY_AT の日付ごとの SUM(total_duration)）と払い出し台帳の
   # 差で決まるため、後から書き換えられると当日累計を水増しでき、計測していない時間のぶんまで

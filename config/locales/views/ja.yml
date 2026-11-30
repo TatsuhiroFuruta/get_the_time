@@ -28,6 +28,7 @@ ja:
       require_both_times: 光の時間と闇の時間を設定してからタイマーを開始してください
       purification_time_counting: 浄化タイマーの実行中はポモドーロタイマーを開始できません
       already_recorded: この活動記録はすでに登録済みです
+      invalid_measurement: この計測は登録できません。別の画面で新しい計測を開始した可能性があります
     index:
       title: 活動記録一覧
     show:

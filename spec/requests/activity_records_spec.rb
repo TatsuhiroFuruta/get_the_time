@@ -178,17 +178,19 @@ RSpec.describe "ActivityRecords", type: :request do
   # GET /activity_records/new
   # =========================================================
   describe "GET /activity_records/new" do
+    let(:started_at) { 1.hour.ago.change(usec: 0) }
     let(:form_params) do
       {
         activity_record_form: {
-          started_at:     1.hour.ago.iso8601,
+          started_at:     started_at.iso8601,
           ended_at:       Time.current.iso8601,
-          total_duration: 60,
           task:           "タスク",
           light_time_id:   light_time.id
         }
       }
     end
+
+    before { user.update_column(:measurement_started_at, started_at) }
 
     context "activity_record_form パラメータがあるとき" do
       it "200 を返すこと" do
@@ -197,10 +199,50 @@ RSpec.describe "ActivityRecords", type: :request do
       end
     end
 
+    context "サーバーに記録された開始時刻が無いとき" do
+      before { user.update_column(:measurement_started_at, nil) }
+
+      it "フォームを表示せずマイページへリダイレクトし、alert を出すこと" do
+        get new_activity_record_path, params: form_params
+        aggregate_failures do
+          expect(response).to redirect_to(mypage_path)
+          expect(flash[:alert]).to eq I18n.t("activity_records.flash_message.invalid_measurement")
+        end
+      end
+    end
+
+    context "開始時刻がサーバーの記録と 1 秒違うとき" do
+      before { form_params[:activity_record_form][:started_at] = (started_at + 1.second).iso8601 }
+
+      it "マイページへリダイレクトすること" do
+        get new_activity_record_path, params: form_params
+        aggregate_failures do
+          expect(response).to redirect_to(mypage_path)
+          expect(flash[:alert]).to eq I18n.t("activity_records.flash_message.invalid_measurement")
+        end
+      end
+    end
+
+    context "計測時間として total_duration が送られたとき" do
+      before do
+        form_params[:activity_record_form][:ended_at] = (started_at + 25.minutes).iso8601
+        form_params[:activity_record_form][:total_duration] = 999
+      end
+
+      it "サーバーの計算値を表示すること" do
+        get new_activity_record_path, params: form_params
+        aggregate_failures do
+          expect(response).to have_http_status(:ok)
+          expect(response.body).to include("計測時間: 25 分")
+        end
+      end
+    end
+
     context "同じ開始時刻の記録がすでにあるとき（戻るボタン・閲覧履歴からの再表示）" do
       let(:started_at) { Time.zone.parse("2026-11-27 10:00:00") }
 
       before do
+        user.update_column(:measurement_started_at, nil) # 登録済みが優先されること
         create(:activity_record, user: user, light_time: light_time, started_at: started_at)
         # フォームの URL はタイマーの toISOString() でミリ秒付き
         form_params[:activity_record_form][:started_at] = (started_at + 0.456).iso8601(3)
@@ -232,12 +274,12 @@ RSpec.describe "ActivityRecords", type: :request do
   # POST /activity_records (create)
   # =========================================================
   describe "POST /activity_records" do
+    let(:started_at) { 1.hour.ago.change(usec: 0) }
     let(:valid_params) do
       {
         activity_record_form: {
-          started_at:                1.hour.ago.iso8601,
+          started_at:                started_at.iso8601,
           ended_at:                  Time.current.iso8601,
-          total_duration:            60,
           idle_duration:             5,
           satisfaction:              3,
           progress:                  3,
@@ -252,6 +294,8 @@ RSpec.describe "ActivityRecords", type: :request do
         }
       }
     end
+
+    before { user.update_column(:measurement_started_at, started_at) }
 
     let(:success_message) do
       I18n.t("defaults.flash_message.created", item: ActivityRecordForm.model_name.human)
@@ -285,7 +329,7 @@ RSpec.describe "ActivityRecords", type: :request do
       end
 
       context "total_duration < 30 のとき" do
-        before { valid_params[:activity_record_form][:total_duration] = 10 }
+        before { valid_params[:activity_record_form][:ended_at] = (started_at + 10.minutes).iso8601 }
 
         it "flash[:purification_time] がセットされないこと" do
           post activity_records_path, params: valid_params
@@ -308,6 +352,30 @@ RSpec.describe "ActivityRecords", type: :request do
             expect(flash[:purification_time]).to eq "浄化タイマーを18分獲得！"
             expect(user.purification_time.remaining_time).to eq 18 * 60
           end
+        end
+      end
+    end
+
+    context "total_duration が送られたとき" do
+      before { valid_params[:activity_record_form][:total_duration] = 5 }
+
+      it "送られた値は無視され、時刻の差から計算した値が保存されること" do
+        post activity_records_path, params: valid_params
+
+        expect(user.activity_records.last.total_duration).to eq 60
+      end
+    end
+
+    context "開始時刻がサーバーの記録と一致しないとき" do
+      before { user.update_column(:measurement_started_at, started_at + 1.second) }
+
+      it "記録が増えず、マイページへ alert 付きでリダイレクトすること" do
+        expect { post activity_records_path, params: valid_params }
+          .not_to change(ActivityRecord, :count)
+
+        aggregate_failures do
+          expect(response).to redirect_to(mypage_path)
+          expect(flash[:alert]).to eq I18n.t("activity_records.flash_message.invalid_measurement")
         end
       end
     end
@@ -337,6 +405,15 @@ RSpec.describe "ActivityRecords", type: :request do
 
     context "不正なパラメータのとき（satisfaction が範囲外）" do
       before { valid_params[:activity_record_form][:satisfaction] = 0 }
+
+      it "正しい値で送り直すと登録できること" do
+        post activity_records_path, params: valid_params
+        expect(response).to have_http_status(:unprocessable_content)
+
+        valid_params[:activity_record_form][:satisfaction] = 3
+        expect { post activity_records_path, params: valid_params }
+          .to change(ActivityRecord, :count).by(1)
+      end
 
       it "ActivityRecord が増えないこと" do
         expect { post activity_records_path, params: valid_params }

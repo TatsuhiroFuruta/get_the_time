@@ -415,19 +415,22 @@ RSpec.describe "ActivityRecords システムテスト", type: :system do
   # 登録フロー (new → create)
   # =========================================================
   describe "登録フロー" do
+    let(:started_at) { 1.hour.ago.change(usec: 0) }
     let(:form_params) do
       {
         activity_record_form: {
-          started_at:     1.hour.ago.iso8601,
+          started_at:     started_at.iso8601,
           ended_at:       Time.current.iso8601,
-          total_duration: 60,
           task:           "システムテストタスク",
           light_time_id:  light_time.id
         }
       }
     end
 
-    before { visit new_activity_record_path(form_params) }
+    before do
+      user.update_column(:measurement_started_at, started_at)
+      visit new_activity_record_path(form_params)
+    end
 
     it "登録フォームが表示されること" do
       aggregate_failures do
@@ -475,13 +478,12 @@ RSpec.describe "ActivityRecords システムテスト", type: :system do
       end
     end
 
-    context "total_duration が 30分未満で記録したとき" do
+    context "計測時間が 30分未満で記録したとき" do
       let(:form_params) do
         {
           activity_record_form: {
-            started_at:     1.hour.ago.iso8601,
-            ended_at:       Time.current.iso8601,
-            total_duration: 20,  # ← 30分未満
+            started_at:     started_at.iso8601,
+            ended_at:       (started_at + 20.minutes).iso8601, # ← 30分未満
             task:           "システムテストタスク",
             light_time_id:  light_time.id
           }
@@ -880,12 +882,12 @@ RSpec.describe "ActivityRecords システムテスト", type: :system do
   # 登録後のブラウザバック（二重登録の防止）
   # =========================================================
   describe "登録後のブラウザバック" do
+    let(:started_at) { 1.hour.ago.change(usec: 0) }
     let(:form_params) do
       {
         activity_record_form: {
-          started_at:     1.hour.ago.iso8601,
+          started_at:     started_at.iso8601,
           ended_at:       Time.current.iso8601,
-          total_duration: 60,
           task:           "システムテストタスク",
           light_time_id:  light_time.id
         }
@@ -901,6 +903,7 @@ RSpec.describe "ActivityRecords システムテスト", type: :system do
     # 実際の流れではタイマー画面が location.replace でフォームに置き換わるので、
     # 履歴は「マイページ → 登録フォーム」になる
     before do
+      user.update_column(:measurement_started_at, started_at)
       visit mypage_path
       visit new_activity_record_path(form_params)
     end
