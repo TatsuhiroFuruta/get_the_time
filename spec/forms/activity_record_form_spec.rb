@@ -216,12 +216,24 @@ RSpec.describe ActivityRecordForm, type: :model do
         end
       end
 
+      it "URL のミリ秒付きの started_at でも、サーバーの値で保存し total_duration も整合すること" do
+        form = described_class.new(valid_attributes.merge(
+          started_at: (started_at + 0.5).iso8601(3), ended_at: started_at + 25.minutes + 0.2.seconds
+        ))
+        form.save(user)
+
+        activity_record = ActivityRecord.last
+        aggregate_failures do
+          expect(activity_record.started_at).to eq started_at
+          expect(activity_record.total_duration).to eq 25
+        end
+      end
+
       context "measurement_started_at と一致しないとき" do
         before { user.update_column(:measurement_started_at, started_at + 1.minute) }
 
         it "false を返し、invalid_measurement? が true で、何も変わらないこと" do
-          purification_time = user.create_purification_time! if user.purification_time.nil?
-          purification_time ||= user.purification_time
+          purification_time = user.purification_time || user.create_purification_time!
           remaining = purification_time.reload.remaining_time
           blocks = purification_time.granted_blocks_count
 

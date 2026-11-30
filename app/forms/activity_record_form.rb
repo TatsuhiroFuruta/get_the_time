@@ -32,6 +32,7 @@ class ActivityRecordForm
   # ===== 保存処理 =====
   def save(user)
     @duplicate = @invalid_measurement = @saved = false
+    @granted_purification_minutes = nil
 
     ActiveRecord::Base.transaction do
       # 照合に使う開始時刻は、ロック後に読み直した値を使う（lock! は reload する）。
@@ -104,9 +105,12 @@ class ActivityRecordForm
   # 終了時刻が未来を指していても、現在時刻までしか数えない。
   def total_duration
     return if started_at.nil? || measured_ended_at.nil?
-    return if measured_ended_at < started_at
 
-    ((measured_ended_at - started_at) / 60).floor
+    # 保存される started_at はサーバー側の秒精度の値なので、同じ秒精度で計算する（URL の値はミリ秒付きのことがある）
+    base = started_at.change(usec: 0)
+    return if measured_ended_at < base
+
+    ((measured_ended_at - base) / 60).floor
   end
 
   # 現在時刻で切り詰めた終了時刻。送信された ended_at を未来にして計測時間を水増しされないため。
