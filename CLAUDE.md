@@ -99,6 +99,12 @@ System Spec が失敗した場合は `tmp/screenshots` のスクリーンショ�
 
 `ActivityRecordForm`（`app/forms/` 配下、`config.autoload_paths << Rails.root.join("app/forms")` でオートロード）がコントローラから使われる書き込み経路です。`ActivityRecord` の作成、関連する `LightTime#characteristic` および `DarkTime#characteristic` の更新、`PurificationReward.grant!` による付与を単一トランザクションでまとめ、付与分数を `granted_purification_minutes` で公開します。**ポモドーロのフローから活動記録を作成する際は、このフォームオブジェクトを必ず経由してください**。直接 `ActivityRecord.create` を呼ぶと特徴量の更新と浄化タイマーの付与が漏れます。
 
+計測結果はサーバーが裏付けます（#355）。ブラウザの送信値だけでは計測時間を水増しできてしまうためです。
+- 初回スタート時に `POST /activity_records/start_measurement` がサーバーの時刻（秒単位）を `users.measurement_started_at` に保存します（`User#start_measurement!`）。浄化タイマーが計測中なら 409（`{counting: true}`）で拒否します。ポモドーロの JS は、この呼び出しに失敗したらスタートしません。
+- `ActivityRecordForm#save` はユーザー行をロックし、送信された `started_at` を `measurement_started_at` と秒精度で照合します。**一致したときだけ登録し、使った値は空に戻します。** 登録される `started_at` は送信値ではなくサーバー側の値です。一致しなければ、同じ計測の記録がすでにあれば `duplicate?`（一覧へ notice）、なければ `invalid_measurement?`（マイページへ alert）になります（`new` / `create` の両方）。
+- `total_duration` はブラウザから受け取りません。`started_at` と、現在時刻で切り詰めた `ended_at`（`measured_ended_at`）からサーバーで計算します。JS は「サーバーの開始時刻 + ブラウザの経過時間」を `ended_at` として送ります。
+- **`start_measurement` を経由しない計測は登録できません。** 活動記録の登録をテストするときは、先に `user.start_measurement!`（時刻を固定したいときは `user.update_column(:measurement_started_at, ...)`）で開始時刻を記録してください。
+
 ### ポモドーロ / タイマーのルーティング
 
 `config/routes.rb` には `GET /activity_records/pomodoro_timer` という非標準の collection ルートがあり、タイマーのエントリポイントになっています。`new` アクションは `params[:activity_record_form]` が無い場合このパスへリダイレクトします。つまり、タイマー計測後でないとフォームに辿り着けない設計です。コントローラをリファクタする際もこのガードは残してください。

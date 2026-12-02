@@ -135,7 +135,7 @@ RSpec.describe "タイマーの排他制御", type: :system do
   # =========================================================
   # スタート押下から fetch が返るまでの間に離脱したとき
   # =========================================================
-  describe "浄化タイマーへの問い合わせ中にキャンセルで離脱したとき" do
+  describe "スタートの記録中にキャンセルで離脱したとき" do
     let!(:purification_time) { create(:purification_time, :idle_with_time, user: user) }
 
     # 「キャンセル」は Turbo Drive のリンク遷移なので document は作り直されず、
@@ -145,11 +145,11 @@ RSpec.describe "タイマーの排他制御", type: :system do
     it "往復が明けてもリースが張られないこと" do
       visit pomodoro_timer_activity_records_path
 
-      # 問い合わせを、テストから明示的に解決できる Promise に差し替える
+      # スタートの記録リクエストを、テストから明示的に解決できる Promise に差し替える
       page.execute_script(<<~JS)
         const el = document.querySelector('[data-controller="pomodoro"]')
         const controller = window.Stimulus.getControllerForElementAndIdentifier(el, 'pomodoro')
-        controller.isPurificationCounting = () => new Promise(r => { window.__resolvePurification = () => r(false) })
+        controller.requestMeasurementStart = () => new Promise(r => { window.__resolveMeasurementStart = () => r({ status: "started", startedAt: new Date().toISOString() }) })
         controller.startButtonTarget.click()
       JS
 
@@ -158,7 +158,7 @@ RSpec.describe "タイマーの排他制御", type: :system do
       expect(page).to have_current_path(mypage_path, ignore_query: true)
 
       # 遷移後に往復が明ける。window は Turbo 遷移でも作り直されないので Promise は生きている
-      page.execute_script("window.__resolvePurification()")
+      page.execute_script("window.__resolveMeasurementStart()")
 
       aggregate_failures do
         expect(page.evaluate_script("localStorage.getItem('gtt:activity_lock')")).to be_nil

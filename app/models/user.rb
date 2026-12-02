@@ -39,6 +39,14 @@ class User < ApplicationRecord
     dark_time.present? && light_times.exists?(is_current: true)
   end
 
+  # スタートを押したが未登録の計測の開始時刻を保存して返す。既存値は上書きする。
+  # 秒単位なのは hidden field が秒未満を落とすため（#349 / #355）。
+  def start_measurement!
+    started_at = Time.current.change(usec: 0)
+    update_column(:measurement_started_at, started_at)
+    started_at
+  end
+
   # OmniAuth（Google）認証情報からユーザーを取得・作成する。
   # 検索は次の二段構えで行う:
   #   1. provider/uid（不変かつ一意な外部アカウントの正体）で既存ユーザーを探す。

@@ -16,7 +16,10 @@ class ActivityRecordsController < ApplicationController
     @form = ActivityRecordForm.new(activity_record_form_params)
 
     # 登録後にブラウザの戻る・閲覧履歴からフォームの URL を開き直しても、同じ計測を二重に登録させない
-    redirect_to_already_recorded if @form.already_recorded?(current_user)
+    return redirect_to_already_recorded if @form.already_recorded?(current_user)
+
+    # サーバーに記録されたスタート時刻と一致しない計測（改ざん・別画面での再スタート）はフォームを出さない
+    redirect_to_invalid_measurement unless @form.matches_measurement?(current_user)
   end
 
   def create
@@ -35,6 +38,8 @@ class ActivityRecordsController < ApplicationController
     elsif @form.duplicate?
       # 同じ計測の二重登録は何度送り直しても失敗するので、フォームを再表示せず一覧へ移す
       redirect_to_already_recorded
+    elsif @form.invalid_measurement?
+      redirect_to_invalid_measurement
     else
       set_light_and_dark_times
       flash.now[:alert] = t("defaults.flash_message.not_created", item: ActivityRecordForm.model_name.human)
@@ -85,12 +90,27 @@ class ActivityRecordsController < ApplicationController
     @pomodoro_setting = current_user.pomodoro_setting
   end
 
+  # ポモドーロのスタート時刻をサーバーに記録する（JSON）。
+  # 登録時にこの時刻と突き合わせて、計測結果の改ざんを検出する。
+  # 浄化タイマーが計測中なら光の時間を始められないので、409 を返して保存しない。
+  def start_measurement
+    if current_user.purification_time&.counting?
+      render json: { counting: true }, status: :conflict
+    else
+      render json: { started_at: current_user.start_measurement!.iso8601 }
+    end
+  end
+
   private
 
   # 記録自体は保存済みなので、失敗に見える alert ではなく notice で知らせる
   # （ボタンの連打や 2 つのタブからの同時送信では、成功のメッセージより先にこちらが表示されることがある）
   def redirect_to_already_recorded
     redirect_to activity_records_path, notice: t("activity_records.flash_message.already_recorded")
+  end
+
+  def redirect_to_invalid_measurement
+    redirect_to mypage_path, alert: t("activity_records.flash_message.invalid_measurement")
   end
 
   # 浄化タイマーが実際に計測中の間は、光の時間の活動を開始させない。
@@ -116,9 +136,10 @@ class ActivityRecordsController < ApplicationController
     @dark_time = current_user.dark_time
   end
 
+  # total_duration はサーバーで計算するので受け取らない（#355）。
   def activity_record_form_params
     params.require(:activity_record_form).permit(
-    :started_at, :ended_at, :task, :total_duration,
+    :started_at, :ended_at, :task,
     :idle_duration, :satisfaction, :progress,
     :quality, :focus, :fatigue, :light_time_id, :comment,
     :light_time_characteristic, :dark_time_characteristic

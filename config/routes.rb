@@ -56,6 +56,7 @@ Rails.application.routes.draw do
   resources :activity_records do
     collection do
       get :pomodoro_timer    # タイマーページ
+      post :start_measurement # ポモドーロのスタート時刻をサーバーに記録
     end
     member do
       patch :favorite        # お気に入りトグル

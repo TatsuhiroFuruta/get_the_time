@@ -15,13 +15,12 @@
 
       <!-- 時間 -->
       <p class="text-center text-sm mb-6">
-        <%= format_datetime(@form.started_at) %> ~ <%= format_datetime(@form.ended_at) %>
+        <%= format_datetime(@form.started_at) %> ~ <%= format_datetime(@form.measured_ended_at) %>
       </p>
 
       <%= f.hidden_field :started_at %>
       <%= f.hidden_field :ended_at %>
       <%= f.hidden_field :task %>
-      <%= f.hidden_field :total_duration %>
       <%= f.hidden_field :light_time_id %>
 
       <!-- 光の時間の活動内容 -->

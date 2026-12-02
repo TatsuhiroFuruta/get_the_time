@@ -163,7 +163,10 @@ RSpec.describe "ActivityRecords システムテスト", type: :system do
         end
       end
 
-      it "浄化タイマーの問い合わせ中に二度押ししても作業タイマーが二重に走らないこと" do
+      # スタートの記録（POST /activity_records/start_measurement）は、浄化タイマーが計測中かどうかの
+      # 判定も兼ねる（以前の「浄化タイマーの問い合わせ」に当たる）。このテストは判定の結果ではなく、
+      # その応答を待っている間の二度押しだけを見るため、応答は常に started に差し替える。
+      it "スタートの記録中に二度押ししても作業タイマーが二重に走らないこと" do
         page.execute_script(<<~JS)
           const el = document.querySelector('[data-controller="pomodoro"]')
           const controller = window.Stimulus.getControllerForElementAndIdentifier(el, 'pomodoro')
@@ -173,7 +176,7 @@ RSpec.describe "ActivityRecords システムテスト", type: :system do
           el.dataset.pomodoroWorkDurationValue = 60
 
           // fetch の往復を 1 秒に引き伸ばして、二度押しが入る窓を作る
-          controller.isPurificationCounting = () => new Promise(r => setTimeout(() => r(false), 1000))
+          controller.requestMeasurementStart = () => new Promise(r => setTimeout(() => r({ status: "started", startedAt: new Date().toISOString() }), 1000))
 
           // 作られた setInterval の間隔を記録する（startTimer は 1000ms）
           window.__intervalMs = []
@@ -339,6 +342,91 @@ RSpec.describe "ActivityRecords システムテスト", type: :system do
           expect(page).to have_current_path(new_activity_record_path, ignore_query: true, wait: 10)
         end
 
+        it "スタート → 終了 → 評価を選んで記録すると登録でき、開始時刻がサーバーの記録と一致すること" do
+          relax_timer_durations
+          click_on "スタート", visible: true
+          expect(page).to have_button("終了する", visible: true, wait: 5)
+
+          server_started_at = user.reload.measurement_started_at
+          expect(server_started_at).to be_present
+
+          accept_confirm("終了してよろしいでしょうか？") do
+            within('[data-pomodoro-target="workScreen"]') do
+              click_on "終了する", visible: true
+            end
+          end
+          expect(page).to have_current_path(new_activity_record_path, ignore_query: true, wait: 10)
+
+          %w[satisfaction progress quality focus fatigue].each do |attr|
+            find("input[name='activity_record_form[#{attr}]'][value='3']").choose
+          end
+          click_on "記録する"
+
+          aggregate_failures do
+            expect(page).to have_content(
+              I18n.t("defaults.flash_message.created", item: ActivityRecordForm.model_name.human)
+            )
+            expect(user.activity_records.last.started_at.to_i).to eq(server_started_at.to_i)
+            expect(user.reload.measurement_started_at).to be_nil
+          end
+        end
+
+        it "スタートの記録に失敗すると計測を始めず、スタートボタンが戻ること" do
+          page.execute_script(<<~JS)
+            const originalFetch = window.fetch
+            window.fetch = (url, ...rest) => {
+              if (String(url).includes("start_measurement")) return Promise.reject(new TypeError("offline"))
+              return originalFetch(url, ...rest)
+            }
+          JS
+
+          accept_alert("計測を開始できませんでした。通信環境を確認して、もう一度お試しください") do
+            click_on "スタート", visible: true
+          end
+
+          aggregate_failures do
+            expect(page).to have_button("スタート", visible: true)
+            expect(page).to have_link("キャンセル", visible: true)
+            expect(page).to have_no_button("終了する", visible: true)
+            expect(user.reload.measurement_started_at).to be_nil
+          end
+
+          # タイマーが動き出していないこと
+          expect(page.evaluate_script("Stimulus.getControllerForElementAndIdentifier(document.querySelector('[data-controller=\"pomodoro\"]'), 'pomodoro').timerInterval")).to be_nil
+        end
+
+        # スタートの記録への応答を、指定したステータスに差し替える。
+        # 読み込み直しを見分けるため、読み込み直すと消える目印の要素も足しておく。
+        def stub_start_measurement_status(status)
+          page.execute_script(<<~JS)
+            const marker = document.createElement("div")
+            marker.id = "before-reload-marker"
+            document.body.appendChild(marker)
+
+            const originalFetch = window.fetch
+            window.fetch = (url, ...rest) => {
+              if (String(url).includes("start_measurement")) return Promise.resolve(new Response("", { status: #{status} }))
+              return originalFetch(url, ...rest)
+            }
+          JS
+        end
+
+        # 401 はセッション切れ、422 は CSRF トークン切れ（別タブでのログインし直しなど）
+        [ 401, 422 ].each do |status|
+          it "スタートの記録が #{status} で失敗すると、ページを読み込み直すこと" do
+            stub_start_measurement_status(status)
+
+            accept_alert("ページの有効期限が切れました。ページを読み込み直します") do
+              click_on "スタート", visible: true
+            end
+
+            aggregate_failures do
+              expect(page).to have_no_css("#before-reload-marker")
+              expect(page).to have_button("スタート", visible: true)
+            end
+          end
+        end
+
         it "確認ダイアログをキャンセルするとタイマーが継続すること" do
           relax_timer_durations
           click_on "スタート", visible: true
@@ -415,19 +503,22 @@ RSpec.describe "ActivityRecords システムテスト", type: :system do
   # 登録フロー (new → create)
   # =========================================================
   describe "登録フロー" do
+    let(:started_at) { 1.hour.ago.change(usec: 0) }
     let(:form_params) do
       {
         activity_record_form: {
-          started_at:     1.hour.ago.iso8601,
+          started_at:     started_at.iso8601,
           ended_at:       Time.current.iso8601,
-          total_duration: 60,
           task:           "システムテストタスク",
           light_time_id:  light_time.id
         }
       }
     end
 
-    before { visit new_activity_record_path(form_params) }
+    before do
+      user.update_column(:measurement_started_at, started_at)
+      visit new_activity_record_path(form_params)
+    end
 
     it "登録フォームが表示されること" do
       aggregate_failures do
@@ -475,13 +566,12 @@ RSpec.describe "ActivityRecords システムテスト", type: :system do
       end
     end
 
-    context "total_duration が 30分未満で記録したとき" do
+    context "計測時間が 30分未満で記録したとき" do
       let(:form_params) do
         {
           activity_record_form: {
-            started_at:     1.hour.ago.iso8601,
-            ended_at:       Time.current.iso8601,
-            total_duration: 20,  # ← 30分未満
+            started_at:     started_at.iso8601,
+            ended_at:       (started_at + 20.minutes).iso8601, # ← 30分未満
             task:           "システムテストタスク",
             light_time_id:  light_time.id
           }
@@ -880,12 +970,12 @@ RSpec.describe "ActivityRecords システムテスト", type: :system do
   # 登録後のブラウザバック（二重登録の防止）
   # =========================================================
   describe "登録後のブラウザバック" do
+    let(:started_at) { 1.hour.ago.change(usec: 0) }
     let(:form_params) do
       {
         activity_record_form: {
-          started_at:     1.hour.ago.iso8601,
+          started_at:     started_at.iso8601,
           ended_at:       Time.current.iso8601,
-          total_duration: 60,
           task:           "システムテストタスク",
           light_time_id:  light_time.id
         }
@@ -901,6 +991,7 @@ RSpec.describe "ActivityRecords システムテスト", type: :system do
     # 実際の流れではタイマー画面が location.replace でフォームに置き換わるので、
     # 履歴は「マイページ → 登録フォーム」になる
     before do
+      user.update_column(:measurement_started_at, started_at)
       visit mypage_path
       visit new_activity_record_path(form_params)
     end

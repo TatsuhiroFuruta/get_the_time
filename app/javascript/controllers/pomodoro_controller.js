@@ -25,6 +25,8 @@ export default class extends Controller {
 
     // ✅ 最初のタイマー開始時刻を保持
     this.firstStartedAt = null
+    // サーバーが記録したスタート時刻（活動記録の started_at の基準）
+    this.serverStartedAt = null
 
     // 寝落ちチェックのための時刻
     this.lastActivityAt = null
@@ -89,7 +91,7 @@ export default class extends Controller {
   async start() {
     // ✅ 二度押しで setInterval が二重に走るのを防ぐ（#265）。
     //    this.timerInterval は startTimer() まで、this.firstStartedAt は await の
-    //    後まで設定されないため、この 2 つだけでは isPurificationCounting() の
+    //    後まで設定されないため、この 2 つだけでは requestMeasurementStart() の
     //    往復中に入ってきた 2 回目を弾けない。1 本目は this.timerInterval の
     //    上書きで参照を失い、二度と clearInterval できなくなる。
     //    表示ではなくフラグで閉じるのは、CSS が効かない状況でも守るためである。
@@ -116,10 +118,10 @@ export default class extends Controller {
   async startSession() {
     // ✅ 最初のスタート時のみ記録
     if (this.firstStartedAt === null) {
-      // ✅ 浄化タイマーが別タブで計測中なら、スタート押下の瞬間にサーバへ問い合わせて
-      // 弾く。画面を開いた時点のガードだけでは、両タブを開いた後で浄化タイマーが
-      // 後から開始されたケースを検知できない。
-      const purificationCounting = await this.isPurificationCounting()
+      // ✅ スタート押下の瞬間にサーバへスタート時刻を記録させる。浄化タイマーが別タブで
+      // 計測中ならここで弾かれる（画面を開いた時点のガードだけでは、両タブを開いた後で
+      // 浄化タイマーが後から開始されたケースを検知できない）。
+      const result = await this.requestMeasurementStart()
 
       // ✅ 往復の間に離脱していたら、この先の副作用を一切起こさない。
       //    「キャンセル」は Turbo Drive のリンク遷移なので document は作り直されず、
@@ -128,11 +130,36 @@ export default class extends Controller {
       //    （離脱警告が出続け、リースの heartbeat が回り続けて浄化タイマーに入れなくなる）。
       if (!this.element.isConnected) return
 
-      if (purificationCounting) {
+      if (result.status === "counting") {
         location.replace("/mypage?locked=purification")
         return
       }
 
+      // ✅ セッション切れ（401）や、別タブでのログインし直しで CSRF トークンが古くなった（422）
+      //    場合は、押し直しても成功しない。「通信環境を確認」と案内すると的外れなので、
+      //    ページを読み込み直してトークンを新しくする（セッション切れならログイン画面へ移る）。
+      //    トークン切れ以外の原因（設定の誤りなど）で 401 / 422 が続くと押すたびに読み込み直しに
+      //    なるが、自動で繰り返すわけではなく、その場合はどのみちスタートできない。読み込み直しを
+      //    1 回に限る仕組みは、端のケースが多く複雑になるため入れない（#355 のレビューで判断）。
+      if (result.status === "expired") {
+        alert("ページの有効期限が切れました。ページを読み込み直します")
+        location.reload()
+        return
+      }
+
+      // ✅ 通信失敗時は計測を始めない。サーバーに開始時刻の記録が無いと、あとで活動記録を
+      //    登録できない（サーバーの記録と一致しない計測は登録を拒否される）。計測してから
+      //    登録できないと分かる最悪の体験を避け、押す前の状態へ戻して再試行させる。
+      if (result.status === "failed") {
+        alert("計測を開始できませんでした。通信環境を確認して、もう一度お試しください")
+        this.startButtonTarget.classList.remove("hidden")
+        return
+      }
+
+      // ✅ 活動記録の started_at の基準はサーバーの時刻にする。端末の時計がずれていても
+      //    サーバーの記録と一致させるため。ずれは経過時間（firstStartedAt との差）だけに
+      //    閉じ込め、同じブラウザの時計同士の差なので時計がずれていても影響しない。
+      this.serverStartedAt = new Date(result.startedAt)
       this.firstStartedAt = new Date()
       // ✅ 離脱警告を有効化
       this.addBeforeUnloadListener()
@@ -154,20 +181,34 @@ export default class extends Controller {
     this.startTimer()
   }
 
-  // 浄化タイマーはサーバに状態を持つので、判定はサーバに問い合わせる
-  // （localStorage では判定できない、非対称なガード）。通信に失敗した場合は
-  // 排他制御のために本来の機能を止めない方針で、計測中ではないものとして扱う。
-  async isPurificationCounting() {
+  // スタート時刻をサーバーに記録させる。浄化タイマーの計測中かどうかの判定も兼ねる
+  // （サーバー側の状態なので localStorage では判定できない、非対称なガード）。
+  // 戻り値: { status: "started", startedAt } / { status: "counting" } / { status: "expired" } / { status: "failed" }
+  async requestMeasurementStart() {
     try {
-      const response = await fetch("/purification_time", {
-        headers: { Accept: "application/json" }
+      const csrfToken = document.querySelector("meta[name='csrf-token']")?.content
+      const response = await fetch("/activity_records/start_measurement", {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "X-CSRF-Token": csrfToken || ""
+        }
       })
-      if (!response.ok) return false
+
+      if (response.status === 409) return { status: "counting" }
+      if (response.status === 401 || response.status === 422) return { status: "expired" }
+      if (!response.ok) return { status: "failed" }
 
       const data = await response.json()
-      return Boolean(data.counting)
+      // ✅ started_at が欠けている・日付として読めない応答を started として扱うと、
+      //    タイマーは動くのに保存時（toISOString）で初めて例外になる。ここで失敗に倒す。
+      //    new Date(null) は 1970 年として読めてしまうため、文字列であることも確かめる。
+      //    started_at は秒精度で、サーバーはこの値の一致で登録を許可する。
+      if (typeof data.started_at !== "string" || isNaN(new Date(data.started_at).getTime())) return { status: "failed" }
+
+      return { status: "started", startedAt: data.started_at }
     } catch {
-      return false
+      return { status: "failed" }
     }
   }
 
@@ -418,16 +459,16 @@ export default class extends Controller {
   }
 
   saveActivityRecord(lastEndedAt) {
-    // ✅ 最初のスタート時刻からの差分を計算
-    // const durationInSeconds = Math.floor((lastEndedAt - this.firstStartedAt) / 1000)
-    const durationInMinutes = Math.floor((lastEndedAt - this.firstStartedAt) / 60000)
+    // ✅ started_at はサーバーが記録した時刻、ended_at はそこへ経過時間を足した時刻にする。
+    //    端末の時計のずれは、同じ時計同士の差である経過時間にしか影響しない。
+    //    total_duration はサーバーが計算するので送らない。
+    const endedAt = new Date(this.serverStartedAt.getTime() + (lastEndedAt - this.firstStartedAt))
 
     // ✅ URLパラメータとして渡す
     const params = new URLSearchParams({
       'activity_record_form[task]': this.task,
-      'activity_record_form[started_at]': this.firstStartedAt.toISOString(),
-      'activity_record_form[ended_at]': lastEndedAt.toISOString(),
-      'activity_record_form[total_duration]': durationInMinutes,
+      'activity_record_form[started_at]': this.serverStartedAt.toISOString(),
+      'activity_record_form[ended_at]': endedAt.toISOString(),
       'activity_record_form[light_time_id]': this.lightTimeIdValue
     })
     return params
