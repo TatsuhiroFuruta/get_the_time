@@ -47,6 +47,21 @@ RSpec.describe "ActivityRecords", type: :request do
         expect(user.reload.measurement_started_at).to eq(Time.current.change(usec: 0))
       end
     end
+
+    context "未ログインのとき" do
+      before { sign_out user }
+
+      # ポモドーロの JS はこの 401 を「セッション切れ」として受け取り、ページを読み込み直して
+      # ログイン画面へ移す。ログイン画面への 302 などに変わると、JS は「通信環境を確認」と案内してしまう。
+      it "401 を返し、保存しないこと" do
+        post start_measurement_activity_records_path, as: :json
+
+        aggregate_failures do
+          expect(response).to have_http_status(:unauthorized)
+          expect(user.reload.measurement_started_at).to be_nil
+        end
+      end
+    end
   end
 
   # =========================================================
