@@ -1,3 +1,5 @@
+# Debian 12（bookworm）に固定する。既定タグの Debian 13（trixie）には apt-key がなく、
+# 下の yarn の登録が失敗するため。Debian 13 への移行は #365 で行う
 FROM ruby:3.3.14-bookworm
 
 ENV LANG C.UTF-8

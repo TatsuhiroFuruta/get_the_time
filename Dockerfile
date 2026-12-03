@@ -9,6 +9,7 @@
 
 # Make sure RUBY_VERSION matches the Ruby version in .ruby-version
 ARG RUBY_VERSION=3.3.14
+# Debian 12（bookworm）に固定し、Dockerfile.dev と OS をそろえる。Debian 13 への移行は #365 で行う
 FROM docker.io/library/ruby:$RUBY_VERSION-slim-bookworm AS base
 
 # Rails app lives here
