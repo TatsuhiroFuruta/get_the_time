@@ -5,11 +5,12 @@ on:
   push:
     branches: [ main ]
 
-# ubuntu-26.04 以降では Ruby 3.3.6 を使えない（各シリーズの最新パッチ版だけが提供される）。
-# OS を上げるときは、先に .ruby-version の Ruby を上げること。
+# OS は ubuntu-latest にせず固定する。ruby/setup-ruby は新しい OS では各シリーズの最新パッチ版しか
+# 提供しないため、OS が切り替わると .ruby-version の Ruby を使えなくなり CI が止まる（#342）。
+# OS を上げるときは、先に .ruby-version の Ruby をその OS で提供されている版に上げること。
 jobs:
   scan_ruby:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 
     steps:
       - name: Checkout code
@@ -29,7 +30,7 @@ jobs:
           bin/bundler-audit check
 
   lint:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     env:
       RUBOCOP_CACHE_ROOT: tmp/rubocop
     steps:
@@ -55,7 +56,7 @@ jobs:
         run: bin/rubocop -f github
 
   rspec:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 
     services:
       postgres:
