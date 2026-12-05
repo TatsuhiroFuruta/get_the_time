@@ -1,6 +1,6 @@
-# Debian 12（bookworm）に固定する。既定タグの Debian 13（trixie）には apt-key がなく、
-# 下の yarn の登録が失敗するため。Debian 13 への移行は #365 で行う
-FROM ruby:3.3.14-bookworm
+# OS は Debian 13（trixie）を明示する。タグに OS 名を付けないと、Ruby を上げたときに
+# 既定の OS まで変わることがあるため（#344 で Debian 12 から 13 に変わり、ビルドが失敗した）
+FROM ruby:3.3.14-trixie
 
 ENV LANG C.UTF-8
 ENV TZ Asia/Tokyo
@@ -10,10 +10,12 @@ RUN apt-get update -qq \
 && mkdir -p /etc/apt/keyrings \
 && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg \
 && NODE_MAJOR=24 \
-&& echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_$NODE_MAJOR.x nodistro main" | tee /etc/apt/sources.list.d/nodesource.list \
-&& wget --quiet -O - /tmp/pubkey.gpg https://dl.yarnpkg.com/debian/pubkey.gpg | apt-key add - \
-&& echo "deb https://dl.yarnpkg.com/debian/ stable main" | tee /etc/apt/sources.list.d/yarn.list
-RUN apt-get update -qq && apt-get install -y build-essential libpq-dev nodejs yarn vim
+&& echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_$NODE_MAJOR.x nodistro main" | tee /etc/apt/sources.list.d/nodesource.list
+RUN apt-get update -qq && apt-get install -y build-essential libpq-dev nodejs vim
+
+# yarn は本番用の Dockerfile と同じく npm でバージョンを固定して入れる（#365）
+ARG YARN_VERSION=1.22.22
+RUN npm install -g yarn@$YARN_VERSION
 
 RUN mkdir /myapp
 WORKDIR /myapp
