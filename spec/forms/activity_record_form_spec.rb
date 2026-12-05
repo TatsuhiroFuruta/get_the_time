@@ -294,6 +294,10 @@ RSpec.describe ActivityRecordForm, type: :model do
     end
 
     context "浄化タイマーの付与" do
+      # 付与は当日累計で決まるため、日中の時刻に固定する。実行時刻のままだと 0 時台に
+      # 2 件の記録が別々の日になり、累計が 30 分に届かず失敗する（#364）
+      around { |example| travel_to(Time.zone.local(2026, 12, 3, 12, 0, 0)) { example.run } }
+
       # 付与分数は乱数なので 1 ブロック 10 分に固定する
       before { allow(PurificationReward).to receive(:sample_minutes).and_return(10) }
 
