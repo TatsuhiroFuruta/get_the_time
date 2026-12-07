@@ -14,8 +14,6 @@ gem "jsbundling-rails"
 gem "turbo-rails"
 # Hotwire's modest JavaScript framework [https://stimulus.hotwired.dev]
 gem "stimulus-rails"
-# Bundle and process CSS [https://github.com/rails/cssbundling-rails]
-gem "cssbundling-rails"
 # Build JSON APIs with ease [https://github.com/rails/jbuilder]
 gem "jbuilder"
 
@@ -58,7 +56,7 @@ gem "ransack"
 # ページネーション
 gem "kaminari"
 
-# tailwindcss用のgemをインストール、application.tailwind.css に関するコンソールメッセージの原因を特定するために導入
+# Tailwind CSS のビルド（入力は app/assets/tailwind/application.css、出力は app/assets/builds/tailwind.css）
 gem "tailwindcss-rails"
 
 # 生成AI（OpenAI）による後悔記録の要約用
