@@ -70,7 +70,15 @@ docker compose exec web bin/rails generate migration AddFooToBars name:string
 
 以前はタグを付けていなかったため、イメージを取り直したときに 19 へ上がり、18 で作ったボリュームのデータを読めずに db が起動しなくなりました。PostgreSQL はメジャーバージョンが変わると、データディレクトリをそのまま読めません。
 
-**Neon のメジャーバージョンを上げるときは、この 2 か所のタグも一緒に上げてください。** ローカルの db ボリュームは新しいバージョンでは読めないため、先に `pg_dump` でデータを取り出し、ボリューム（`get_the_time_postgresql_data`）を作り直してから `pg_restore` で戻します。
+**ボリュームのマウント先はイメージのメジャーバージョンで決まります。** 17 以前のイメージは `PGDATA=/var/lib/postgresql/data` で、そこを `VOLUME` として宣言しています。18 以降は `/var/lib/postgresql/<メジャー>/docker` で、`/var/lib/postgresql` にマウントする想定です。マウント先がイメージの想定とずれると、データは名前付きボリューム（`postgresql_data`）ではなく匿名ボリュームに入り、`docker compose down` のたびに消えます。17 では `/var/lib/postgresql/data` にマウントしてください。
+
+**Neon のメジャーバージョンを上げるときは、この 2 か所のタグも一緒に上げてください。** ローカルの db ボリュームは新しいバージョンでは読めないため、次の順で移します（`pg_dump` / `pg_restore` は web コンテナには入っていないので、db コンテナで実行します）。
+
+1. 上げる前に `docker compose exec -T db pg_dump -U postgres -Fc myapp_development > dev.dump` でデータを取り出す
+2. タグを上げる。17 から 18 以上へ上げるときは、`compose.yml` のマウント先も `/var/lib/postgresql` に変える
+3. `docker compose rm -sf db` のあと `docker volume rm get_the_time_postgresql_data` でボリュームを作り直し、`docker compose up -d` で `db:prepare` を走らせる
+4. `docker compose cp dev.dump db:/tmp/dev.dump` のあと `docker compose exec db pg_restore -U postgres -d myapp_development --clean --if-exists --no-owner /tmp/dev.dump` で戻す
+5. `docker compose down` → `up -d` のあともデータが残っていることを確かめる
 
 ### CI
 
