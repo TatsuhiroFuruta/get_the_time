@@ -60,7 +60,8 @@ jobs:
 
     services:
       postgres:
-        image: postgres
+        # 本番（Neon）と同じメジャーバージョンに固定する。Neon を上げるときは compose.yml と一緒に上げる
+        image: postgres:17
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres

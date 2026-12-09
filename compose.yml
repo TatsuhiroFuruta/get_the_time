@@ -1,12 +1,14 @@
 services:
   db:
-    image: postgres
+    # 本番（Neon）と同じメジャーバージョンに固定する。Neon を上げるときは ci.yml と一緒に上げる
+    image: postgres:17
     restart: always
     environment:
       TZ: Asia/Tokyo
       POSTGRES_PASSWORD: password
     volumes:
-      - postgresql_data:/var/lib/postgresql
+      # 17 以前のイメージは PGDATA が /var/lib/postgresql/data。ここ以外にマウントすると、データは匿名ボリュームに入り down で消える
+      - postgresql_data:/var/lib/postgresql/data
     ports:
       - 5432:5432
     healthcheck:

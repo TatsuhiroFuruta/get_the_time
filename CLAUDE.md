@@ -64,6 +64,24 @@ docker compose exec web bin/rails generate migration AddFooToBars name:string
 
 `web` コンテナ内では `SELENIUM_DRIVER_URL=http://chrome:4444/wd/hub` が設定されており、Capybara がリモートドライバに切り替わります（後述）。
 
+### PostgreSQL のバージョン
+
+ローカル（`compose.yml` の `db`）と CI（`.github/workflows/ci.yml` の `services.postgres`）は、どちらも本番の Neon と同じメジャーバージョン `postgres:17` に固定しています（#378）。本番より新しいバージョンで開発・テストすると、新しいバージョンにしかない機能を使っても開発と CI では通り、本番でだけ失敗するためです。
+
+以前はタグを付けていなかったため、イメージを取り直したときに 19 へ上がり、18 で作ったボリュームのデータを読めずに db が起動しなくなりました。PostgreSQL はメジャーバージョンが変わると、データディレクトリをそのまま読めません。
+
+**ボリュームのマウント先はイメージのメジャーバージョンで決まります。** 17 以前のイメージは `PGDATA=/var/lib/postgresql/data` で、そこを `VOLUME` として宣言しています。18 以降は `/var/lib/postgresql/<メジャー>/docker` で、`/var/lib/postgresql` にマウントする想定です。マウント先がイメージの想定とずれると、データは名前付きボリューム（`postgresql_data`）ではなく匿名ボリュームに入り、`docker compose down` のたびに消えます。17 では `/var/lib/postgresql/data` にマウントしてください。
+
+**Neon のメジャーバージョンを上げるときは、この 2 か所のタグも一緒に上げてください。** ローカルの db ボリュームは新しいバージョンでは読めないため、次の順で移します（`pg_dump` / `pg_restore` は web コンテナには入っていないので、db コンテナで実行します）。
+
+1. 上げる前に `docker compose exec -T db pg_dump -U postgres -Fc myapp_development > ~/get_the_time_dev.dump` でデータを取り出す。ダンプには開発データ（メールアドレスや活動記録）が入るため、リポジトリの外に置く（リポジトリ内に置くとコミットや本番イメージの `COPY` に紛れ込む）
+2. タグを上げる。17 から 18 以上へ上げるときは、`compose.yml` のマウント先も `/var/lib/postgresql` に変える
+3. `docker compose down` のあと `docker volume rm get_the_time_postgresql_data` でボリュームを消し、`docker compose up -d` で起動する。web の `db:prepare` が空の DB を作る（web のログで `Created database` を確認する）
+4. `docker compose cp ~/get_the_time_dev.dump db:/tmp/dev.dump` のあと `docker compose exec db pg_restore -U postgres -d myapp_development --clean --if-exists --no-owner /tmp/dev.dump` で戻し、`docker compose up -d` で web を起動し直す
+5. `docker compose down` → `up -d` のあともデータが残っていることを確かめ、ダンプを削除する
+
+3 の `db:prepare` は、DB を新しく作ると開発環境に対して `db/seeds.rb` を実行します。seeds は実行のたびに活動記録を追加するので、4 では `--clean` で表ごと作り直して、seeds が入れたデータを残さないようにしています。また、3 で web が seeds のエラーで止まることがありますが、スキーマはできているので、そのまま 4 に進んでかまいません。
+
 ### CI
 
 GitHub Actions (`.github/workflows/ci.yml`) は 3 つのジョブを並列実行します:
