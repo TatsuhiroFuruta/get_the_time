@@ -74,11 +74,13 @@ docker compose exec web bin/rails generate migration AddFooToBars name:string
 
 **Neon のメジャーバージョンを上げるときは、この 2 か所のタグも一緒に上げてください。** ローカルの db ボリュームは新しいバージョンでは読めないため、次の順で移します（`pg_dump` / `pg_restore` は web コンテナには入っていないので、db コンテナで実行します）。
 
-1. 上げる前に `docker compose exec -T db pg_dump -U postgres -Fc myapp_development > dev.dump` でデータを取り出す
+1. 上げる前に `docker compose exec -T db pg_dump -U postgres -Fc myapp_development > ~/get_the_time_dev.dump` でデータを取り出す。ダンプには開発データ（メールアドレスや活動記録）が入るため、リポジトリの外に置く（リポジトリ内に置くとコミットや本番イメージの `COPY` に紛れ込む）
 2. タグを上げる。17 から 18 以上へ上げるときは、`compose.yml` のマウント先も `/var/lib/postgresql` に変える
-3. `docker compose rm -sf db` のあと `docker volume rm get_the_time_postgresql_data` でボリュームを作り直し、`docker compose up -d` で `db:prepare` を走らせる
-4. `docker compose cp dev.dump db:/tmp/dev.dump` のあと `docker compose exec db pg_restore -U postgres -d myapp_development --clean --if-exists --no-owner /tmp/dev.dump` で戻す
-5. `docker compose down` → `up -d` のあともデータが残っていることを確かめる
+3. `docker compose down` のあと `docker volume rm get_the_time_postgresql_data` でボリュームを消し、`docker compose up -d` で起動する。web の `db:prepare` が空の DB を作る（web のログで `Created database` を確認する）
+4. `docker compose cp ~/get_the_time_dev.dump db:/tmp/dev.dump` のあと `docker compose exec db pg_restore -U postgres -d myapp_development --clean --if-exists --no-owner /tmp/dev.dump` で戻し、`docker compose up -d` で web を起動し直す
+5. `docker compose down` → `up -d` のあともデータが残っていることを確かめ、ダンプを削除する
+
+3 の `db:prepare` は、DB を新しく作ると開発環境に対して `db/seeds.rb` を実行します。seeds は実行のたびに活動記録を追加するので、4 では `--clean` で表ごと作り直して、seeds が入れたデータを残さないようにしています。また、3 で web が seeds のエラーで止まることがありますが、スキーマはできているので、そのまま 4 に進んでかまいません。
 
 ### CI
 
