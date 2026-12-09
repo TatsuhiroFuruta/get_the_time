@@ -64,6 +64,14 @@ docker compose exec web bin/rails generate migration AddFooToBars name:string
 
 `web` コンテナ内では `SELENIUM_DRIVER_URL=http://chrome:4444/wd/hub` が設定されており、Capybara がリモートドライバに切り替わります（後述）。
 
+### PostgreSQL のバージョン
+
+ローカル（`compose.yml` の `db`）と CI（`.github/workflows/ci.yml` の `services.postgres`）は、どちらも本番の Neon と同じメジャーバージョン `postgres:17` に固定しています（#378）。本番より新しいバージョンで開発・テストすると、新しいバージョンにしかない機能を使っても開発と CI では通り、本番でだけ失敗するためです。
+
+以前はタグを付けていなかったため、イメージを取り直したときに 19 へ上がり、18 で作ったボリュームのデータを読めずに db が起動しなくなりました。PostgreSQL はメジャーバージョンが変わると、データディレクトリをそのまま読めません。
+
+**Neon のメジャーバージョンを上げるときは、この 2 か所のタグも一緒に上げてください。** ローカルの db ボリュームは新しいバージョンでは読めないため、先に `pg_dump` でデータを取り出し、ボリューム（`get_the_time_postgresql_data`）を作り直してから `pg_restore` で戻します。
+
 ### CI
 
 GitHub Actions (`.github/workflows/ci.yml`) は 3 つのジョブを並列実行します:

@@ -1,6 +1,7 @@
 services:
   db:
-    image: postgres
+    # 本番（Neon）と同じメジャーバージョンに固定する。Neon を上げるときは ci.yml と一緒に上げる
+    image: postgres:17
     restart: always
     environment:
       TZ: Asia/Tokyo
