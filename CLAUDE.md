@@ -82,6 +82,14 @@ docker compose exec web bin/rails generate migration AddFooToBars name:string
 
 3 の `db:prepare` は、DB を新しく作ると開発環境に対して `db/seeds.rb` を実行します。seeds は実行のたびに活動記録を追加するので、4 では `--clean` で表ごと作り直して、seeds が入れたデータを残さないようにしています。また、3 で web が seeds のエラーで止まることがありますが、スキーマはできているので、そのまま 4 に進んでかまいません。
 
+### Node.js のバージョン
+
+Node.js のバージョンは `.node-version` を正とし、開発環境（`Dockerfile.dev`）・CI（`actions/setup-node`）・本番（Render）がこれを読みます（#372）。`24.24.0` のようにパッチ版まで書いてください（`Dockerfile.dev` はこの値をそのまま NodeSource のパッケージのバージョン指定に使うため、`24` のような省略形ではビルドが失敗します）。
+
+上げるときは `.node-version` を書き換え、`docker compose up -d --build web` で開発環境のイメージを作り直します。Dependabot は `.node-version` を更新しないので、Node.js のセキュリティリリースが出たら手で上げてください。Kamal 用の `Dockerfile` の `NODE_VERSION` は連動しないため、#370 で削除するまでは一緒に書き換えます。
+
+**Render のダッシュボードに環境変数 `NODE_VERSION` を設定しないでください。** `.node-version` より優先されるため、本番だけ古いバージョンのまま残ります。
+
 ### CI
 
 GitHub Actions (`.github/workflows/ci.yml`) は 3 つのジョブを並列実行します:
